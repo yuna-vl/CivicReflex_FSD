@@ -9,6 +9,7 @@ import Layout from './components/layout/Layout';
 import ProtectedRoute from './components/common/ProtectedRoute';
 
 // Public & Citizen Pages
+const HomePage = lazy(() => import('./pages/Home/HomePage').then((m) => ({ default: m.HomePage || m.default })));
 const AboutPage = lazy(() => import('./pages/About/AboutPage').then((m) => ({ default: m.AboutPage })));
 const CitizenServicesPage = lazy(() => import('./pages/Citizen/CitizenServicesPage').then((m) => ({ default: m.CitizenServicesPage })));
 const CitizenDashboardPage = lazy(() => import('./pages/Citizen/CitizenDashboardPage').then((m) => ({ default: m.CitizenDashboardPage })));
