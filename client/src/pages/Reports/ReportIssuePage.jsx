@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Breadcrumbs from '../../components/common/Breadcrumbs';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
+import { useTranslation } from 'react-i18next';
 import Alert from '../../components/common/Alert';
 import { VoiceInput } from '../../components/common/VoiceInput';
 import { CategoryPicker } from '../../components/common/CategoryPicker';
@@ -24,6 +25,7 @@ import { CIVIC_CATEGORIES } from '../../data/mockReports';
 export const ReportIssuePage = () => {
   const navigate = useNavigate();
   const { submitReport, currentUser } = useReports();
+  const { t } = useTranslation();
 
   // Form State
   const [formData, setFormData] = useState({
@@ -100,7 +102,7 @@ export const ReportIssuePage = () => {
 
   return (
     <div>
-      <Breadcrumbs items={[{ label: 'Citizen Services', to: '/services' }, { label: 'Report an Issue' }]} />
+      <Breadcrumbs items={[{ label: t('nav.services'), to: '/services' }, { label: t('nav.report') }]} />
 
       <div className="portal-container" style={{ paddingTop: '2rem' }}>
         {/* State Sync Notice */}
@@ -224,22 +226,21 @@ export const ReportIssuePage = () => {
               <Card.Body>
                 <form onSubmit={handleSubmit}>
                   {/* Category Selection */}
-                  {/* Category Selection */}
-                    <div className="form-group">
-                   <label className="form-label">
-                    Civic Service Category <span className="required">*</span>
-                   </label>
-                  <CategoryPicker
+                  <div className="form-group">
+                    <label className="form-label">
+                      {t('report.category')} <span className="required">*</span>
+                    </label>
+                    <CategoryPicker
                       categories={CIVIC_CATEGORIES.map((c) => ({ key: c.id, label: c.name }))}
-                         value={formData.category}
+                      value={formData.category}
                       onChange={(value) => handleInputChange({ target: { name: 'category', value } })}
-                                                                                                 />
-                                </div>
+                    />
+                  </div>
 
                   {/* Subcategory */}
                   <div className="form-group">
                     <label className="form-label" htmlFor="subcat-select">
-                      Problem Specific Sub-type <span className="required">*</span>
+                      {t('report.subcategory')} <span className="required">*</span>
                     </label>
                     <select
                       id="subcat-select"
@@ -260,7 +261,7 @@ export const ReportIssuePage = () => {
                   {/* Grievance Title */}
                   <div className="form-group">
                     <label className="form-label" htmlFor="title-input">
-                      Brief Summary / Title <span className="required">*</span>
+                      {t('report.title')} <span className="required">*</span>
                     </label>
                     <input
                       id="title-input"
@@ -278,7 +279,7 @@ export const ReportIssuePage = () => {
                   <div className="grid-2" style={{ gap: '1rem' }}>
                     <div className="form-group">
                       <label className="form-label" htmlFor="ward-select">
-                        Municipal Ward <span className="required">*</span>
+                        {t('report.ward')} <span className="required">*</span>
                       </label>
                       <select
                         id="ward-select"
@@ -297,9 +298,9 @@ export const ReportIssuePage = () => {
                     </div>
 
                     <div className="form-group">
-                      <label className="form-label" htmlFor="landmark-input">
-                        Prominent Landmark <span className="required">*</span>
-                      </label>
+                     <label className="form-label" htmlFor="landmark-input">
+  {t('report.landmark')} <span className="required">*</span>
+</label> 
                       <input
                         id="landmark-input"
                         type="text"
@@ -320,7 +321,7 @@ export const ReportIssuePage = () => {
                   {/* Photo Evidence Upload */}
                   <div className="form-group">
                     <label className="form-label">
-                      Photographic Evidence (Geotagged Photo Upload)
+                      {t('report.photo')}
                     </label>
                     <div
                       style={{
@@ -366,7 +367,7 @@ export const ReportIssuePage = () => {
                   {/* Description */}
                   <div className="form-group">
                     <label className="form-label" htmlFor="desc-input">
-                      Detailed Problem Description <span className="required">*</span>
+                      {t('report.description')} <span className="required">*</span>
                     </label>
                     <VoiceInput
                       onResult={(text) =>
@@ -418,7 +419,7 @@ export const ReportIssuePage = () => {
                       disabled={isSubmitting}
                       icon={isSubmitting ? null : AlertCircle}
                     >
-                      {isSubmitting ? 'Registering Ticket...' : 'Register Official Grievance'}
+                      {isSubmitting ? 'Registering Ticket...' : t('report.submit')}
                     </Button>
                     <Button
                       variant="secondary"
@@ -454,15 +455,15 @@ export const ReportIssuePage = () => {
                   <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: '0.8125rem', lineHeight: 1.8 }}>
                     <li style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
                       <CheckCircle2 size={16} color="var(--color-success-green)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                      <span>Take clear, well-lit photos showing both close-up damage and surrounding street context.</span>
+                      <span>{t('report.guidelines.photo')}</span>
                     </li>
                     <li style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
                       <CheckCircle2 size={16} color="var(--color-success-green)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                      <span>Include landmark names (schools, banks, bus stops) to assist field inspection squads.</span>
+                      <span>{t('report.guidelines.landmark')}</span>
                     </li>
                     <li style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
                       <CheckCircle2 size={16} color="var(--color-success-green)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                      <span>Submitted reports instantly sync to your Citizen Dashboard and tracking log.</span>
+                      <span>{t('report.guidelines.sync')}</span>
                     </li>
                   </ul>
                 </Card.Body>
