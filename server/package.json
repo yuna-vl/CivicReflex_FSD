@@ -6,20 +6,26 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
+    "worker": "node worker.js",
+    "worker:dev": "nodemon worker.js",
     "seed": "node src/seed/seed.js",
     "test": "jest",
     "create-admin": "node src/scripts/createAdmin.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
+    "bullmq": "^5.52.3",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.0.0",
+    "ioredis": "^5.6.1",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.10.1",
+    "pino": "^9.6.0",
+    "pino-pretty": "^13.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
