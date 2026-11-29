@@ -50,6 +50,7 @@ export const ReportIssuePage = () => {
   const [submitError, setSubmitError] = useState('');
   const [photoPreview, setPhotoPreview] = useState(null);
   const [draftKey, setDraftKey] = useState(() => `cr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const [offlineSaved, setOfflineSaved] = useState(false);
 
 // Send saved offline reports when the connection returns
 useEffect(() => {
@@ -115,8 +116,6 @@ useEffect(() => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
-    setIsSubmitting(true);
-    setSubmitError('');
 
     const hasCoords =
       formData.latitude !== '' &&
@@ -124,30 +123,45 @@ useEffect(() => {
       Number.isFinite(Number(formData.latitude)) &&
       Number.isFinite(Number(formData.longitude));
 
-    try {
-      const validatedPhoto = photoPreview ? validatePhotoValueForApi(photoPreview) : null;
-      const result = await submitReport({
-        category: formData.category,
-        subcategory: formData.subcategory,
-        title: formData.title,
-        description: formData.description,
-        ward: formData.ward,
-        landmark: formData.landmark,
-        severity: formData.severity,
-        citizenName: formData.citizenName,
-        citizenPhone: formData.citizenPhone,
-        photoUrl: validatedPhoto,
-        idempotencyKey: draftKey,
-        ...(hasCoords
-          ? {
-              latitude: Number(formData.latitude),
-              longitude: Number(formData.longitude)
-            }
-          : {})
-      });
+    const validatedPhoto = photoPreview ? validatePhotoValueForApi(photoPreview) : null;
+    const payload = {
+      category: formData.category,
+      subcategory: formData.subcategory,
+      title: formData.title,
+      description: formData.description,
+      ward: formData.ward,
+      landmark: formData.landmark,
+      severity: formData.severity,
+      citizenName: formData.citizenName,
+      citizenPhone: formData.citizenPhone,
+      photoUrl: validatedPhoto,
+      idempotencyKey: draftKey,
+      ...(hasCoords
+        ? {
+            latitude: Number(formData.latitude),
+            longitude: Number(formData.longitude)
+          }
+        : {})
+    };
 
+    // Offline: save on this device and send when connection returns
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      queueReport(payload);
+      setOfflineSaved(true);
+      setFormData((prev) => ({ ...prev, title: '', description: '', landmark: '' }));
+      setPhotoPreview(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmitError('');
+
+    try {
+      const result = await submitReport(payload);
       setSubmittedTicket(result.ticket);
       setDraftKey(`cr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      setOfflineSaved(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setSubmitError(err?.message || 'Unable to submit grievance report.');
@@ -155,26 +169,6 @@ useEffect(() => {
       setIsSubmitting(false);
     }
   };
-
-  // Offline: save on this device and send when the connection returns
-  if (!navigator.onLine) {
-    queueReport(payload);
-    setOfflineSaved(true);
-    setFormData((prev) => ({ ...prev, title: '', description: '', landmark: '' }));
-    setPhotoPreview(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    return;
-  }
-
-  setIsSubmitting(true);
-  setTimeout(() => {
-    const result = submitReport(payload);
-    setSubmittedTicket(result.ticket);
-    setOfflineSaved(false);
-    setIsSubmitting(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, 400);
-};
 
   return (
     <div>
