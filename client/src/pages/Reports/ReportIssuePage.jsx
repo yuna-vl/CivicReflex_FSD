@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState,useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Breadcrumbs from '../../components/common/Breadcrumbs';
 import Card from '../../components/common/Card';
@@ -24,7 +24,7 @@ import {
 import CoordinatePicker from '../../components/map/CoordinatePicker';
 import { compressImageFileToDataUrl, validatePhotoValueForApi } from '../../lib/imageUtils';
 import { CIVIC_CATEGORIES } from '../../data/mockReports';
-
+import { queueReport, flushQueue } from '../../utils/offlineQueue';
 export const ReportIssuePage = () => {
   const navigate = useNavigate();
   const { submitReport, currentUser, isMockMode } = useReports();
@@ -51,6 +51,17 @@ export const ReportIssuePage = () => {
   const [photoPreview, setPhotoPreview] = useState(null);
   const [draftKey, setDraftKey] = useState(() => `cr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
+// Send saved offline reports when the connection returns
+useEffect(() => {
+  const sendQueued = () => {
+    flushQueue(async (item) => {
+      submitReport(item);
+    });
+  };
+  sendQueued();
+  window.addEventListener('online', sendQueued);
+  return () => window.removeEventListener('online', sendQueued);
+}, [submitReport]);
   const subcategories = {
     roads: ['Pothole Repair', 'Damaged Footpath Slab', 'Road Resurfacing Needed', 'Missing Manhole Cover'],
     sanitation: ['Garbage Dump Clearance', 'Secondary Bin Overflow', 'Dead Animal Removal', 'Debris Dumping'],
@@ -145,6 +156,26 @@ export const ReportIssuePage = () => {
     }
   };
 
+  // Offline: save on this device and send when the connection returns
+  if (!navigator.onLine) {
+    queueReport(payload);
+    setOfflineSaved(true);
+    setFormData((prev) => ({ ...prev, title: '', description: '', landmark: '' }));
+    setPhotoPreview(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+
+  setIsSubmitting(true);
+  setTimeout(() => {
+    const result = submitReport(payload);
+    setSubmittedTicket(result.ticket);
+    setOfflineSaved(false);
+    setIsSubmitting(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, 400);
+};
+
   return (
     <div>
       <Breadcrumbs items={[{ label: t('nav.services'), to: '/services' }, { label: t('nav.report') }]} />
@@ -154,6 +185,11 @@ export const ReportIssuePage = () => {
         <Alert type="info" title={isMockMode ? 'Shared Frontend State Integration Active (Simulation Mode)' : 'Connected to Live CivicReflex Backend API'}>
           Submissions automatically synchronize across your <strong>Citizen Dashboard</strong>, <strong>Complaint History</strong>, <strong>Blind Spots Map</strong>, and the <strong>Tracking Engine</strong>.
         </Alert>
+        {offlineSaved && (
+  <Alert type="info" title="Saved Offline">
+    You are offline. Your report is saved on this device and will be sent automatically when you reconnect.
+  </Alert>
+)}
 
         {submitError && (
           <div style={{ marginTop: '1rem' }}>
