@@ -14,9 +14,6 @@ export const Layout = () => {
         Skip to main content
       </a>
 
-      {/* Official Indian Tricolor Top Strip */}
-      <div className="tricolor-strip" />
-
       {/* Top Utility Strip (Accessibility, Language, Screen Reader) */}
       <TopUtilityBar />
 

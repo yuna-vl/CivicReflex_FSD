@@ -91,9 +91,6 @@ export const AuthorityLayout = () => {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-bg)' }}>
-      {/* Top Tricolor Accent Strip */}
-      <div className="tricolor-strip" aria-hidden="true" />
-
       {/* Authority Institutional Header */}
       <header
         style={{

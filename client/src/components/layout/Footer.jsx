@@ -342,9 +342,6 @@ export const Footer = () => {
         </div>
       </div>
 
-      {/* Tricolor divider */}
-      <div className="tricolor-strip" />
-
       {/* Bottom Legal / NIC Style Footer Notice */}
       <div
         style={{

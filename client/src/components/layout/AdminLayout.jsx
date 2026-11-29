@@ -111,9 +111,6 @@ export const AdminLayout = () => {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-bg)' }}>
-      {/* Top Tricolor Accent Strip */}
-      <div className="tricolor-strip" aria-hidden="true" />
-
       {/* Official Government Admin Header */}
       <header
         style={{
