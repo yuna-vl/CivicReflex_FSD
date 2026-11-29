@@ -50,9 +50,17 @@ app.use(generalLimiter);
 app.use(helmet());
 
 // 4. CORS - Cross-Origin Resource Sharing enables the frontend client to communicate with this API
+const allowedOrigins = [clientUrl, 'http://localhost:5173', 'http://localhost:5174', 'http://127.0.0.1:5173', 'http://127.0.0.1:5174'];
 app.use(
   cors({
-    origin: clientUrl,
+    origin: (origin, callback) => {
+      // Allow requests with no origin (like mobile apps, curl, or Postman) or matching whitelist
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      }
+    },
     credentials: true
   })
 );
