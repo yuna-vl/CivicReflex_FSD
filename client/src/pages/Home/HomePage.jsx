@@ -1001,9 +1001,13 @@ export const HomePage = () => {
                     width: `${displayResolvedRate}%`,
                     display: displayResolvedRate > 0 ? 'flex' : 'none'
                   }}
-                  title={`Resolved: ${displayResolvedRate}%`}
+                  title={`Resolved: ${displayResolvedRate}% (${displayResolvedCount.toLocaleString()})`}
                 >
-                  {displayResolvedRate}% Resolved
+                  {displayResolvedRate >= 22
+                    ? `${displayResolvedRate}% Resolved`
+                    : displayResolvedRate >= 8
+                      ? `${displayResolvedRate}%`
+                      : ''}
                 </div>
                 <div
                   className="progress-pending"
@@ -1011,9 +1015,13 @@ export const HomePage = () => {
                     width: `${displayPendingRate}%`,
                     display: displayPendingRate > 0 ? 'flex' : 'none'
                   }}
-                  title={`Pending: ${displayPendingRate}%`}
+                  title={`Pending: ${displayPendingRate}% (${displayPendingCount.toLocaleString()})`}
                 >
-                  {displayPendingRate}%
+                  {displayPendingRate >= 22
+                    ? `${displayPendingRate}% Pending`
+                    : displayPendingRate >= 8
+                      ? `${displayPendingRate}%`
+                      : ''}
                 </div>
               </div>
 

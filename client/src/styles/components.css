@@ -723,9 +723,9 @@ html.high-contrast .portal-table tr:hover {
 }
 
 .transparency-progress-bar {
-  height: 24px;
+  height: 28px;
   background-color: #E2E8F0;
-  border-radius: 2px;
+  border-radius: 4px;
   overflow: hidden;
   display: flex;
   margin: 1rem 0;
@@ -741,6 +741,11 @@ html.high-contrast .portal-table tr:hover {
   align-items: center;
   justify-content: center;
   transition: width 0.5s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  line-height: 1;
 }
 
 .progress-pending {
@@ -752,6 +757,11 @@ html.high-contrast .portal-table tr:hover {
   align-items: center;
   justify-content: center;
   transition: width 0.5s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  line-height: 1;
 }
 
 /* ==========================================================================
