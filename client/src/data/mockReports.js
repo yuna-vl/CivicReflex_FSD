@@ -305,42 +305,42 @@ export const CIVIC_CATEGORIES = [
     id: "roads",
     name: "Road Damage / Potholes",
     iconKey: "Construction",
-    count: 1420,
+    count: 0,
     description: "Surface craters, asphalt depressions, crumbling road margins, and unpaved shoulders"
   },
   {
     id: "sanitation",
     name: "Garbage and Waste Management",
     iconKey: "Trash2",
-    count: 1890,
+    count: 0,
     description: "Overflowing secondary dump bins, uncollected household waste, and debris dumping"
   },
   {
     id: "lighting",
     name: "Streetlight Issues",
     iconKey: "Lightbulb",
-    count: 980,
+    count: 0,
     description: "Non-functional streetlights, flickering fixtures, damaged poles, and phase wiring faults"
   },
   {
     id: "drainage",
     name: "Drainage and Waterlogging",
     iconKey: "Droplets",
-    count: 740,
+    count: 0,
     description: "Choked storm water drains, monsoon waterlogging, broken culvert slabs, and sewer leaks"
   },
   {
     id: "accessibility",
     name: "Footpath and Accessibility",
     iconKey: "Footprints",
-    count: 524,
+    count: 0,
     description: "Broken pedestrian pavements, missing curb ramps, tactile paving gaps, and walkway obstacles"
   },
   {
     id: "public_safety",
     name: "Public Safety",
     iconKey: "ShieldAlert",
-    count: 612,
+    count: 0,
     description: "Unsafe deserted stretches, overgrown bushes, open inspection pits, and blind intersection corners"
   }
 ];

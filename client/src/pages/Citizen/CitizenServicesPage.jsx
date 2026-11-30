@@ -6,6 +6,7 @@ import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import Table from '../../components/common/Table';
 import Alert from '../../components/common/Alert';
+import { useReports } from '../../hooks/useReports';
 import { CIVIC_CATEGORIES } from '../../data/mockReports';
 import { SLA_TARGETS } from '../../data/mockStatistics';
 import {
@@ -22,6 +23,31 @@ import {
 
 export const CitizenServicesPage = () => {
   const navigate = useNavigate();
+  const { reports = [], isMockMode } = useReports();
+
+  const getCategoryActiveCount = (catId, catName) => {
+    if (isMockMode) {
+      const found = CIVIC_CATEGORIES.find((c) => c.id === catId);
+      return found ? found.count : 0;
+    }
+    return reports.filter((r) => {
+      const rCat = (r.category || '').toLowerCase();
+      const targetId = (catId || '').toLowerCase();
+      const targetName = (catName || '').toLowerCase();
+      const isResolved =
+        r.status === 'Resolved' || r.status === 'Citizen-Confirmed' || r.status === 'Rejected';
+      const matchesCategory =
+        rCat.includes(targetId) ||
+        rCat.includes(targetName) ||
+        (targetId === 'roads' && rCat.includes('pothole')) ||
+        (targetId === 'sanitation' && (rCat.includes('garbage') || rCat.includes('waste'))) ||
+        (targetId === 'lighting' && (rCat.includes('street') || rCat.includes('light'))) ||
+        (targetId === 'drainage' && (rCat.includes('drain') || rCat.includes('water'))) ||
+        (targetId === 'accessibility' && (rCat.includes('footpath') || rCat.includes('ramp'))) ||
+        (targetId === 'public_safety' && (rCat.includes('safety') || rCat.includes('hazard')));
+      return !isResolved && matchesCategory;
+    }).length;
+  };
 
   const escalationTiers = [
     { level: 'Tier 1 (0 – 72 Hours)', role: 'Junior Engineer / Ward Sanitary Inspector', responsibilities: 'Site inspection, contractor work order issuance, initial remediation' },
@@ -133,7 +159,7 @@ export const CitizenServicesPage = () => {
                     {cat.name}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: '2px' }}>
-                    {cat.count.toLocaleString()} Active Reports
+                    {getCategoryActiveCount(cat.id, cat.name).toLocaleString()} Active Reports
                   </div>
                 </div>
                 <Button

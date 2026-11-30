@@ -50,6 +50,78 @@ export const HomePage = () => {
       ? `${((resolvedReportsCount / totalReportsCount) * 100).toFixed(1)}%`
       : '100%';
 
+  const liveResolvedRate =
+    totalReportsCount > 0
+      ? Number(((resolvedReportsCount / totalReportsCount) * 100).toFixed(1))
+      : 0;
+  const livePendingRate =
+    totalReportsCount > 0
+      ? Number(((activeReportsCount / totalReportsCount) * 100).toFixed(1))
+      : 0;
+
+  const displayResolvedRate = isMockMode ? TRANSPARENCY_METRICS.resolvedPercentage : liveResolvedRate;
+  const displayPendingRate = isMockMode ? TRANSPARENCY_METRICS.pendingPercentage : livePendingRate;
+  const displayResolvedCount = isMockMode ? TRANSPARENCY_METRICS.resolvedCount : resolvedReportsCount;
+  const displayPendingCount = isMockMode ? TRANSPARENCY_METRICS.pendingCount : activeReportsCount;
+
+  const canonicalDepartments = [
+    { name: 'Public Works (PWD - Roads)', keywords: ['road', 'pwd', 'public works', 'infrastructure', 'pothole'], color: 'var(--color-gov-blue)' },
+    { name: 'Solid Waste Management', keywords: ['solid waste', 'waste', 'sanitation', 'garbage'], color: 'var(--color-success-green)' },
+    { name: 'Street Lighting & Electrical', keywords: ['light', 'electrical'], color: 'var(--color-primary-navy)' },
+    { name: 'Storm Water Drainage', keywords: ['drain', 'water', 'flood'], color: '#1E3A5F' },
+    { name: 'Footpaths & Accessibility', keywords: ['footpath', 'access'], color: 'var(--color-gold)' }
+  ];
+
+  const departmentPerformance = canonicalDepartments.map((dept) => {
+    if (isMockMode) {
+      const mockDept = TRANSPARENCY_METRICS.departmentPerformance.find((d) =>
+        d.name.toLowerCase().includes(dept.keywords[0])
+      );
+      return mockDept || { ...dept, received: 0, resolved: 0, rate: 100 };
+    }
+    const deptReports = reports.filter((r) => {
+      const dName = (r.assignedDepartment || r.department || '').toLowerCase();
+      const cat = (r.category || '').toLowerCase();
+      return dept.keywords.some((k) => dName.includes(k) || cat.includes(k));
+    });
+    const received = deptReports.length;
+    const resolved = deptReports.filter(
+      (r) => r.status === 'Resolved' || r.status === 'Citizen-Confirmed'
+    ).length;
+    const rate = received > 0 ? Number(((resolved / received) * 100).toFixed(1)) : 100;
+    return {
+      name: dept.name,
+      received,
+      resolved,
+      rate,
+      color: dept.color
+    };
+  });
+
+  const getCategoryActiveCount = (catId, catName) => {
+    if (isMockMode) {
+      const found = CIVIC_CATEGORIES.find((c) => c.id === catId);
+      return found ? found.count : 0;
+    }
+    return reports.filter((r) => {
+      const rCat = (r.category || '').toLowerCase();
+      const targetId = (catId || '').toLowerCase();
+      const targetName = (catName || '').toLowerCase();
+      const isResolved =
+        r.status === 'Resolved' || r.status === 'Citizen-Confirmed' || r.status === 'Rejected';
+      const matchesCategory =
+        rCat.includes(targetId) ||
+        rCat.includes(targetName) ||
+        (targetId === 'roads' && rCat.includes('pothole')) ||
+        (targetId === 'sanitation' && (rCat.includes('garbage') || rCat.includes('waste'))) ||
+        (targetId === 'lighting' && (rCat.includes('street') || rCat.includes('light'))) ||
+        (targetId === 'drainage' && (rCat.includes('drain') || rCat.includes('water'))) ||
+        (targetId === 'accessibility' && (rCat.includes('footpath') || rCat.includes('ramp'))) ||
+        (targetId === 'public_safety' && (rCat.includes('safety') || rCat.includes('hazard')));
+      return !isResolved && matchesCategory;
+    }).length;
+  };
+
   const handleQuickTrack = async (e) => {
     e.preventDefault();
     setQuickError('');
@@ -691,7 +763,7 @@ export const HomePage = () => {
                 <div className="category-details">
                   <h3 className="category-name">{cat.name}</h3>
                   <div className="category-count-badge">
-                    {cat.count.toLocaleString()} Active Reports
+                    {getCategoryActiveCount(cat.id, cat.name).toLocaleString()} Active Reports
                   </div>
                   <p className="category-subtext">{cat.description}</p>
                   <div style={{ marginTop: '0.75rem' }}>
@@ -925,17 +997,23 @@ export const HomePage = () => {
               <div className="transparency-progress-bar">
                 <div
                   className="progress-resolved"
-                  style={{ width: `${TRANSPARENCY_METRICS.resolvedPercentage}%` }}
-                  title={`Resolved: ${TRANSPARENCY_METRICS.resolvedPercentage}%`}
+                  style={{
+                    width: `${displayResolvedRate}%`,
+                    display: displayResolvedRate > 0 ? 'flex' : 'none'
+                  }}
+                  title={`Resolved: ${displayResolvedRate}%`}
                 >
-                  {TRANSPARENCY_METRICS.resolvedPercentage}% Resolved
+                  {displayResolvedRate}% Resolved
                 </div>
                 <div
                   className="progress-pending"
-                  style={{ width: `${TRANSPARENCY_METRICS.pendingPercentage}%` }}
-                  title={`Pending: ${TRANSPARENCY_METRICS.pendingPercentage}%`}
+                  style={{
+                    width: `${displayPendingRate}%`,
+                    display: displayPendingRate > 0 ? 'flex' : 'none'
+                  }}
+                  title={`Pending: ${displayPendingRate}%`}
                 >
-                  {TRANSPARENCY_METRICS.pendingPercentage}%
+                  {displayPendingRate}%
                 </div>
               </div>
 
@@ -943,11 +1021,11 @@ export const HomePage = () => {
               <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.75rem', flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ width: '12px', height: '12px', backgroundColor: 'var(--color-success-green)', display: 'inline-block', borderRadius: '2px' }} />
-                  <span><strong>Resolved & Verified:</strong> {TRANSPARENCY_METRICS.resolvedCount.toLocaleString()} ({TRANSPARENCY_METRICS.resolvedPercentage}%)</span>
+                  <span><strong>Resolved & Verified:</strong> {displayResolvedCount.toLocaleString()} ({displayResolvedRate}%)</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <span style={{ width: '12px', height: '12px', backgroundColor: '#B7791F', display: 'inline-block', borderRadius: '2px' }} />
-                  <span><strong>Under Field Execution:</strong> {TRANSPARENCY_METRICS.pendingCount.toLocaleString()} ({TRANSPARENCY_METRICS.pendingPercentage}%)</span>
+                  <span><strong>Under Field Execution:</strong> {displayPendingCount.toLocaleString()} ({displayPendingRate}%)</span>
                 </div>
               </div>
             </div>
@@ -962,7 +1040,7 @@ export const HomePage = () => {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.75rem' }}>
-                {TRANSPARENCY_METRICS.departmentPerformance.map((dept, index) => (
+                {departmentPerformance.map((dept, index) => (
                   <div key={index}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-dark-slate)', marginBottom: '3px' }}>
                       <span>{dept.name}</span>
