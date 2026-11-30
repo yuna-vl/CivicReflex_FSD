@@ -26,13 +26,11 @@ export const AuthorityLayout = () => {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
-  // Close sidebar on navigation during render
-  const [prevPath, setPrevPath] = useState(location.pathname);
-  if (location.pathname !== prevPath) {
-    setPrevPath(location.pathname);
+  // Close sidebar on navigation
+  React.useEffect(() => {
     setMobileSidebarOpen(false);
     setProfileDropdownOpen(false);
-  }
+  }, [location.pathname]);
 
   // Calculate live badge counts
   const unassignedCount = reports.filter(
@@ -164,7 +162,7 @@ export const AuthorityLayout = () => {
           {/* Right Authority Identity & Quick Switch */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             {/* Direct Switch to Citizen or Officer for Professor / Evaluator */}
-            <div style={{ display: 'none', md: 'flex', gap: '0.5rem' }} className="d-sm-inline">
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
                 onClick={() => {

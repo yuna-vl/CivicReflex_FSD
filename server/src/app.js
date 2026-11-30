@@ -50,23 +50,40 @@ app.use(generalLimiter);
 app.use(helmet());
 
 // 4. CORS - Cross-Origin Resource Sharing enables the frontend client to communicate with this API
-const allowedOrigins = [clientUrl, 'http://localhost:5173', 'http://localhost:5174', 'http://127.0.0.1:5173', 'http://127.0.0.1:5174'];
+const configuredOrigins = (clientUrl || '')
+  .split(',')
+  .map((url) => url.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const defaultDevOrigins = [
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174'
+];
+
+const allowedOrigins = Array.from(new Set([...configuredOrigins, ...defaultDevOrigins]));
+
 app.use(
   cors({
     origin: (origin, callback) => {
       // Allow requests with no origin (like mobile apps, curl, or Postman) or matching whitelist
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error(`Origin ${origin} not allowed by CORS`));
+      if (!origin) {
+        return callback(null, true);
       }
+      const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        return callback(null, true);
+      }
+      return callback(new ApiError(403, `Origin ${origin} not allowed by CORS`));
     },
     credentials: true
   })
 );
 
-// 5. Body Parser - Parses incoming JSON request bodies and makes them available under req.body
-app.use(express.json());
+// 5. Body Parser - Parses incoming JSON request bodies (increased limit to 10mb for image uploads)
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // 6. Health Check Route - Used by monitoring tools, load balancers, and developers to verify API health
 app.get('/health', (req, res) => {

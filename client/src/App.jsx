@@ -7,21 +7,21 @@ import { ReportsProvider } from './context/ReportsContext';
 // Common Components & Route Guard
 import Layout from './components/layout/Layout';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import ErrorBoundary from './components/common/ErrorBoundary';
 
 // Public & Citizen Pages
 const HomePage = lazy(() => import('./pages/Home/HomePage').then((m) => ({ default: m.HomePage || m.default })));
-const AboutPage = lazy(() => import('./pages/About/AboutPage').then((m) => ({ default: m.AboutPage })));
-const CitizenServicesPage = lazy(() => import('./pages/Citizen/CitizenServicesPage').then((m) => ({ default: m.CitizenServicesPage })));
-const CitizenDashboardPage = lazy(() => import('./pages/Citizen/CitizenDashboardPage').then((m) => ({ default: m.CitizenDashboardPage })));
-const ReportIssuePage = lazy(() => import('./pages/Reports/ReportIssuePage').then((m) => ({ default: m.ReportIssuePage })));
-const BlindSpotsPage = lazy(() => import('./pages/BlindSpots/BlindSpotsPage').then((m) => ({ default: m.BlindSpotsPage })));
-const TrackComplaintPage = lazy(() => import('./pages/Tracking/TrackComplaintPage').then((m) => ({ default: m.TrackComplaintPage })));
-const NotificationsPage = lazy(() => import('./pages/Notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
-const LoginPage = lazy(() => import('./pages/Auth/LoginPage').then((m) => ({ default: m.LoginPage })));
+const AboutPage = lazy(() => import('./pages/About/AboutPage').then((m) => ({ default: m.AboutPage || m.default })));
+const CitizenServicesPage = lazy(() => import('./pages/Citizen/CitizenServicesPage').then((m) => ({ default: m.CitizenServicesPage || m.default })));
+const CitizenDashboardPage = lazy(() => import('./pages/Citizen/CitizenDashboardPage').then((m) => ({ default: m.CitizenDashboardPage || m.default })));
+const ReportIssuePage = lazy(() => import('./pages/Reports/ReportIssuePage').then((m) => ({ default: m.ReportIssuePage || m.default })));
+const BlindSpotsPage = lazy(() => import('./pages/BlindSpots/BlindSpotsPage').then((m) => ({ default: m.BlindSpotsPage || m.default })));
+const TrackComplaintPage = lazy(() => import('./pages/Tracking/TrackComplaintPage').then((m) => ({ default: m.TrackComplaintPage || m.default })));
+const NotificationsPage = lazy(() => import('./pages/Notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage || m.default })));
+const LoginPage = lazy(() => import('./pages/Auth/LoginPage').then((m) => ({ default: m.LoginPage || m.default })));
 
 // Authority Portal Layout & Pages
 import AuthorityLayout from './components/layout/AuthorityLayout';
-
 
 // Field Officer Portal Layout & Pages
 import OfficerLayout from './components/layout/OfficerLayout';
@@ -29,25 +29,25 @@ import OfficerLayout from './components/layout/OfficerLayout';
 // Milestone 4: System Administrator Portal Layout & Pages
 import AdminLayout from './components/layout/AdminLayout';
 // Lazy-loaded portal pages
-const AuthorityDashboardPage = lazy(() => import('./pages/Authority/AuthorityDashboardPage').then((m) => ({ default: m.AuthorityDashboardPage })));
-const AuthorityGrievancesPage = lazy(() => import('./pages/Authority/AuthorityGrievancesPage').then((m) => ({ default: m.AuthorityGrievancesPage })));
-const AuthorityAssignmentsPage = lazy(() => import('./pages/Authority/AuthorityAssignmentsPage').then((m) => ({ default: m.AuthorityAssignmentsPage })));
-const AuthorityBlindSpotsPage = lazy(() => import('./pages/Authority/AuthorityBlindSpotsPage').then((m) => ({ default: m.AuthorityBlindSpotsPage })));
-const AuthorityAnalyticsPage = lazy(() => import('./pages/Authority/AuthorityAnalyticsPage').then((m) => ({ default: m.AuthorityAnalyticsPage })));
-const AuthorityProfilePage = lazy(() => import('./pages/Authority/AuthorityProfilePage').then((m) => ({ default: m.AuthorityProfilePage })));
-const OfficerDashboardPage = lazy(() => import('./pages/Officer/OfficerDashboardPage').then((m) => ({ default: m.OfficerDashboardPage })));
-const OfficerAssignedWorkPage = lazy(() => import('./pages/Officer/OfficerAssignedWorkPage').then((m) => ({ default: m.OfficerAssignedWorkPage })));
-const OfficerInspectionsPage = lazy(() => import('./pages/Officer/OfficerInspectionsPage').then((m) => ({ default: m.OfficerInspectionsPage })));
-const OfficerProfilePage = lazy(() => import('./pages/Officer/OfficerProfilePage').then((m) => ({ default: m.OfficerProfilePage })));
-const AdminDashboardPage = lazy(() => import('./pages/Admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
-const AdminUsersPage = lazy(() => import('./pages/Admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })));
-const AdminModerationPage = lazy(() => import('./pages/Admin/AdminModerationPage').then((m) => ({ default: m.AdminModerationPage })));
-const AdminWardsPage = lazy(() => import('./pages/Admin/AdminWardsPage').then((m) => ({ default: m.AdminWardsPage })));
-const AdminDepartmentsPage = lazy(() => import('./pages/Admin/AdminDepartmentsPage').then((m) => ({ default: m.AdminDepartmentsPage })));
-const AdminCategoriesPage = lazy(() => import('./pages/Admin/AdminCategoriesPage').then((m) => ({ default: m.AdminCategoriesPage })));
-const AdminAuditLogsPage = lazy(() => import('./pages/Admin/AdminAuditLogsPage').then((m) => ({ default: m.AdminAuditLogsPage })));
-const AdminSettingsPage = lazy(() => import('./pages/Admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
-const AdminProfilePage = lazy(() => import('./pages/Admin/AdminProfilePage').then((m) => ({ default: m.AdminProfilePage })));
+const AuthorityDashboardPage = lazy(() => import('./pages/Authority/AuthorityDashboardPage').then((m) => ({ default: m.AuthorityDashboardPage || m.default })));
+const AuthorityGrievancesPage = lazy(() => import('./pages/Authority/AuthorityGrievancesPage').then((m) => ({ default: m.AuthorityGrievancesPage || m.default })));
+const AuthorityAssignmentsPage = lazy(() => import('./pages/Authority/AuthorityAssignmentsPage').then((m) => ({ default: m.AuthorityAssignmentsPage || m.default })));
+const AuthorityBlindSpotsPage = lazy(() => import('./pages/Authority/AuthorityBlindSpotsPage').then((m) => ({ default: m.AuthorityBlindSpotsPage || m.default })));
+const AuthorityAnalyticsPage = lazy(() => import('./pages/Authority/AuthorityAnalyticsPage').then((m) => ({ default: m.AuthorityAnalyticsPage || m.default })));
+const AuthorityProfilePage = lazy(() => import('./pages/Authority/AuthorityProfilePage').then((m) => ({ default: m.AuthorityProfilePage || m.default })));
+const OfficerDashboardPage = lazy(() => import('./pages/Officer/OfficerDashboardPage').then((m) => ({ default: m.OfficerDashboardPage || m.default })));
+const OfficerAssignedWorkPage = lazy(() => import('./pages/Officer/OfficerAssignedWorkPage').then((m) => ({ default: m.OfficerAssignedWorkPage || m.default })));
+const OfficerInspectionsPage = lazy(() => import('./pages/Officer/OfficerInspectionsPage').then((m) => ({ default: m.OfficerInspectionsPage || m.default })));
+const OfficerProfilePage = lazy(() => import('./pages/Officer/OfficerProfilePage').then((m) => ({ default: m.OfficerProfilePage || m.default })));
+const AdminDashboardPage = lazy(() => import('./pages/Admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage || m.default })));
+const AdminUsersPage = lazy(() => import('./pages/Admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage || m.default })));
+const AdminModerationPage = lazy(() => import('./pages/Admin/AdminModerationPage').then((m) => ({ default: m.AdminModerationPage || m.default })));
+const AdminWardsPage = lazy(() => import('./pages/Admin/AdminWardsPage').then((m) => ({ default: m.AdminWardsPage || m.default })));
+const AdminDepartmentsPage = lazy(() => import('./pages/Admin/AdminDepartmentsPage').then((m) => ({ default: m.AdminDepartmentsPage || m.default })));
+const AdminCategoriesPage = lazy(() => import('./pages/Admin/AdminCategoriesPage').then((m) => ({ default: m.AdminCategoriesPage || m.default })));
+const AdminAuditLogsPage = lazy(() => import('./pages/Admin/AdminAuditLogsPage').then((m) => ({ default: m.AdminAuditLogsPage || m.default })));
+const AdminSettingsPage = lazy(() => import('./pages/Admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage || m.default })));
+const AdminProfilePage = lazy(() => import('./pages/Admin/AdminProfilePage').then((m) => ({ default: m.AdminProfilePage || m.default })));
 
 // Global & Component Styles
 import './styles/variables.css';
@@ -79,7 +79,8 @@ export function App() {
         <ReportsProvider>
           <BrowserRouter>
           <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center' }}>Loading...</div>}>
-            <Routes>
+            <ErrorBoundary>
+              <Routes>
               {/* Public & Citizen Portal Routes */}
               <Route path="/" element={<Layout />}>
                 <Route index element={<HomePage />} />
@@ -164,6 +165,7 @@ export function App() {
                 <Route path="profile" element={<AdminProfilePage />} />
               </Route>
             </Routes>
+            </ErrorBoundary>
             </Suspense>
           </BrowserRouter>
         </ReportsProvider>

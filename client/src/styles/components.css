@@ -766,7 +766,8 @@ html.high-contrast .portal-table tr:hover {
     grid-template-columns: 1fr !important;
   }
 
-  .desktop-nav-links {
+  .desktop-nav-links,
+  .desktop-nav-actions {
     display: none !important;
   }
 
@@ -792,7 +793,8 @@ html.high-contrast .portal-table tr:hover {
 }
 
 @media (max-width: 768px) {
-  .header-meta-group {
+  .header-meta-group,
+  .portal-subtext-d-sm {
     display: none !important;
   }
 

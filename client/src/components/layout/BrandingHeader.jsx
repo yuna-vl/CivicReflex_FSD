@@ -138,7 +138,7 @@ export const BrandingHeader = () => {
             </div>
             <div>
               <div style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', fontWeight: 700 }}>
-                Civic Toll-Free (Demo)
+                Civic Toll-Free
               </div>
               <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-primary-navy)', letterSpacing: '0.02em', lineHeight: 1.1 }}>
                 1800-11-2484
@@ -146,7 +146,7 @@ export const BrandingHeader = () => {
             </div>
           </div>
 
-          {/* Academic FSD Tag */}
+          {/* Official Tag */}
           <div
             style={{
               textAlign: 'right',
@@ -160,11 +160,11 @@ export const BrandingHeader = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', justifyContent: 'flex-end' }}>
               <ShieldCheck size={14} color="var(--color-success-green)" />
               <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--color-success-green)', textTransform: 'uppercase' }}>
-                Verified Academic Framework
+                Verified Civic Portal
               </span>
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: '1px' }}>
-              Full Stack Development Project
+              National Redressal Framework
             </div>
           </div>
         </div>

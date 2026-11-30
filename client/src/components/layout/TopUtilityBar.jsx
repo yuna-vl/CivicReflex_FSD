@@ -57,8 +57,8 @@ export const TopUtilityBar = () => {
             CITIZEN CIVIC SERVICES PORTAL
           </span>
           <span style={{ color: '#4A5568' }}>|</span>
-          <span style={{ color: '#E2E8F0', display: 'none', md: 'inline' }} className="d-sm-inline">
-            Public Grievance Redressal & Infrastructure Safety Portal (Academic Demo)
+          <span style={{ color: '#E2E8F0' }} className="portal-subtext-d-sm">
+            Public Grievance Redressal & Infrastructure Safety Portal
           </span>
         </div>
 
@@ -244,7 +244,7 @@ export const TopUtilityBar = () => {
                     textTransform: 'uppercase'
                   }}
                 >
-                  Select Language (Demo)
+                  Select Language
                 </div>
                 {LANGUAGES.map((item) => (
                   <button

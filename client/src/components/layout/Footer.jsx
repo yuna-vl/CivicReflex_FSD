@@ -48,7 +48,7 @@ export const Footer = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Phone size={15} color="var(--color-gold)" />
             <span style={{ fontWeight: 700, color: '#FFFFFF', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Citizen Civic & Emergency Helplines (Demo Directory):
+              Citizen Civic & Emergency Helplines:
             </span>
           </div>
 
@@ -274,7 +274,7 @@ export const Footer = () => {
                 <span>Contact Information</span>
               </div>
               <div style={{ color: '#CBD5E1' }}>
-                <strong>Toll-Free (Demo):</strong> 1800-11-2484
+                <strong>Toll-Free:</strong> 1800-11-2484
               </div>
               <div style={{ color: '#CBD5E1' }}>
                 <strong>Email:</strong> support@civicreflex.local

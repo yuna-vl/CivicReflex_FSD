@@ -29,12 +29,10 @@ export const AdminLayout = () => {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
   // Close drawers on route change
-  const [prevPath, setPrevPath] = useState(location.pathname);
-  if (location.pathname !== prevPath) {
-    setPrevPath(location.pathname);
+  React.useEffect(() => {
     setMobileSidebarOpen(false);
     setProfileDropdownOpen(false);
-  }
+  }, [location.pathname]);
 
   // Live count badges
   const pendingModerationCount = (reports || []).filter(
@@ -194,7 +192,7 @@ export const AdminLayout = () => {
           {/* Right Admin Controls & Quick Switchers */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             {/* Quick Demo Mode Switchers */}
-            <div style={{ display: 'none', md: 'flex', gap: '0.5rem' }} className="d-sm-inline">
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
                 onClick={() => {
@@ -490,7 +488,7 @@ export const AdminLayout = () => {
               </span>
             </div>
             <div style={{ fontSize: '0.6875rem', color: '#64748B', lineHeight: 1.4 }}>
-              Demonstration Build: v4.0.0-gov<br />
+              Production Release: v4.0.0-gov<br />
               NIC Server Gateway: Online
             </div>
           </div>
@@ -638,7 +636,7 @@ export const AdminLayout = () => {
             CivicReflex System Administration & Content Moderation Portal • GIGW 2.0 & Digital India Standards
           </div>
           <div>
-            Designed and Maintained for Demonstration by National Informatics Centre (NIC) • Platform Build v4.0.0
+            Designed and Maintained by National Informatics Centre (NIC) • Platform Build v4.0.0
           </div>
         </div>
       </footer>

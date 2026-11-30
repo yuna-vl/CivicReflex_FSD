@@ -488,11 +488,7 @@ export const BlindSpotsPage = () => {
                 </div>
 
                 <Button variant="gold" type="submit" icon={CheckCircle2} disabled={submitBusy}>
-                  {submitBusy
-                    ? 'Submitting Audit...'
-                    : isMockMode
-                      ? 'Submit Audit Observation (Demo)'
-                      : 'Submit Audit Observation'}
+                  {submitBusy ? 'Submitting Audit...' : 'Submit Audit Observation'}
                 </Button>
               </form>
             </Card.Body>
@@ -562,9 +558,7 @@ export const BlindSpotsPage = () => {
                           onClick={() => handleVoteSpot(spotKey).catch(() => {})}
                         >
                           {hasVoted
-                            ? isMockMode && String(spotKey).startsWith('REP-EXP-')
-                              ? 'Endorsed (Demo)'
-                              : 'Endorsed'
+                            ? 'Endorsed'
                             : !user?.id || user?.role !== 'citizen'
                               ? 'Citizen Login Required'
                               : votingId === spotKey

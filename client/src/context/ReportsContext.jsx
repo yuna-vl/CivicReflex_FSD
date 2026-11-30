@@ -381,7 +381,7 @@ export const ReportsProvider = ({ children }) => {
   const loadLiveSnapshot = useCallback(async () => {
     const [reportsRes, ticketsRes, departmentsRes] = await Promise.all([
       fetchAllPaginated('/reports', { limit: 50 }),
-      fetchAllPaginated('/tickets', { limit: 50 }),
+      fetchAllPaginated('/tickets', { limit: 50 }).catch(() => ({ items: [] })),
       apiRequest('/departments').catch(() => null)
     ]);
 

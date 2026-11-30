@@ -23,7 +23,12 @@
     "photo": "Photographic Evidence",
     "description": "Detailed Problem Description",
     "urgency": "Grievance Urgency Tier",
-    "submit": "Register Official Grievance"
+    "submit": "Register Official Grievance",
+    "guidelines": {
+      "photo": "Clear photo evidence helps field engineers verify and route your issue immediately.",
+      "landmark": "Exact landmark details reduce field inspection turnaround time by up to 60%.",
+      "sync": "Once submitted, your complaint is assigned a tracking ticket with strict SLA countdown."
+    }
   },
   "home": {
   "badge": "National Civic Accountability Initiative",

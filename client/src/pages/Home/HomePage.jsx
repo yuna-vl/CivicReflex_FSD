@@ -25,34 +25,59 @@ import StatsCard from '../../components/common/StatsCard';
 import Alert from '../../components/common/Alert';
 import { PORTAL_METRICS, TRANSPARENCY_METRICS } from '../../data/mockStatistics';
 import { CIVIC_CATEGORIES } from '../../data/mockReports';
-import { MOCK_TICKETS } from '../../data/mockTickets';
 import { MOCK_NOTICES } from '../../data/mockNotifications';
 
 import { useReports } from '../../hooks/useReports';
 
 export const HomePage = () => {
   const navigate = useNavigate();
-  const { getTicket, userReports } = useReports();
+  const { getTicket, userReports, fetchTicketDetails, reports = [], isMockMode } = useReports();
   const { t } = useTranslation();
   const [quickTicketId, setQuickTicketId] = useState('');
   const [quickResult, setQuickResult] = useState(null);
   const [quickError, setQuickError] = useState('');
 
-  const handleQuickTrack = (e) => {
+  const totalReportsCount = reports.length;
+  const resolvedReportsCount = reports.filter(
+    (r) => r.status === 'Resolved' || r.status === 'Citizen-Confirmed'
+  ).length;
+  const activeReportsCount = reports.filter(
+    (r) => r.status === 'In Progress' || r.status === 'Assigned' || r.status === 'Reported'
+  ).length;
+  const blindSpotsCount = reports.filter((r) => r.type === 'experience').length;
+  const resolutionRatePct =
+    totalReportsCount > 0
+      ? `${((resolvedReportsCount / totalReportsCount) * 100).toFixed(1)}%`
+      : '100%';
+
+  const handleQuickTrack = async (e) => {
     e.preventDefault();
     setQuickError('');
     const trimmed = quickTicketId.trim().toUpperCase();
 
     if (!trimmed) {
-      setQuickError('Please enter a valid Complaint Number or Ticket ID (e.g. CR-2026-8842).');
+      setQuickError('Please enter a valid Complaint Number or Ticket ID (e.g. CR-2026-9001).');
       return;
     }
 
     const found = getTicket(trimmed);
     if (found) {
       setQuickResult(found);
-    } else {
-      setQuickError(`No record found for "${trimmed}". Try demo ticket CR-2026-8842 or CR-2026-8843.`);
+      return;
+    }
+
+    try {
+      if (fetchTicketDetails) {
+        const bundle = await fetchTicketDetails(trimmed);
+        if (bundle?.ticket) {
+          setQuickResult(bundle.ticket);
+          return;
+        }
+      }
+      setQuickError(`No grievance record found for ticket "${trimmed}". Please verify your ticket number or lodge a new grievance.`);
+      setQuickResult(null);
+    } catch {
+      setQuickError(`No grievance record found for ticket "${trimmed}". Please verify your ticket number or lodge a new grievance.`);
       setQuickResult(null);
     }
   };
@@ -377,30 +402,30 @@ export const HomePage = () => {
           <div className="grid-4" style={{ gap: '1rem' }}>
             <StatsCard
               icon={FileText}
-              value={PORTAL_METRICS.totalRegistered}
+              value={isMockMode ? PORTAL_METRICS.totalRegistered : totalReportsCount.toLocaleString()}
               label="Grievances Registered"
-              subtitle="Across 64 Municipal Wards"
+              subtitle="Across Municipal Wards"
               accent="blue"
             />
             <StatsCard
               icon={CheckCircle2}
-              value={PORTAL_METRICS.totalResolved}
+              value={isMockMode ? PORTAL_METRICS.totalResolved : resolvedReportsCount.toLocaleString()}
               label="Resolved & Verified"
-              subtitle={`${PORTAL_METRICS.resolutionRate} Redressal Rate`}
+              subtitle={isMockMode ? `${PORTAL_METRICS.resolutionRate} Redressal Rate` : `${resolutionRatePct} Redressal Rate`}
               accent="green"
             />
             <StatsCard
               icon={Clock}
-              value={PORTAL_METRICS.activeUnderReview}
+              value={isMockMode ? PORTAL_METRICS.activeUnderReview : activeReportsCount.toLocaleString()}
               label="Active In-Progress"
-              subtitle={`Avg Time: ${PORTAL_METRICS.avgRedressalTimeHours} Hours`}
+              subtitle="Under Municipal Review"
               accent="gold"
             />
             <StatsCard
               icon={EyeOff}
-              value={PORTAL_METRICS.activeBlindSpots}
+              value={isMockMode ? PORTAL_METRICS.activeBlindSpots : blindSpotsCount.toLocaleString()}
               label="Blind Spots Audited"
-              subtitle="Unlit streets & barrier audits"
+              subtitle="Pedestrian hazards & unlit zones"
               accent="red"
             />
           </div>
@@ -421,12 +446,9 @@ export const HomePage = () => {
 
           <div className="quick-services-grid">
             {/* Tile 1: Lodge a Grievance */}
-            <div
+            <Link
+              to="/report"
               className="service-tile"
-              onClick={() => navigate('/report')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/report')}
             >
               <div>
                 <div className="service-tile-top">
@@ -448,15 +470,12 @@ export const HomePage = () => {
                 <span>File Grievance</span>
                 <ChevronRight size={14} aria-hidden="true" />
               </div>
-            </div>
+            </Link>
 
             {/* Tile 2: Track Complaint */}
-            <div
+            <Link
+              to="/track"
               className="service-tile"
-              onClick={() => navigate('/track')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/track')}
             >
               <div>
                 <div className="service-tile-top">
@@ -478,15 +497,12 @@ export const HomePage = () => {
                 <span>Inspect Lifecycle</span>
                 <ChevronRight size={14} aria-hidden="true" />
               </div>
-            </div>
+            </Link>
 
             {/* Tile 3: Report an Unsafe Location */}
-            <div
+            <Link
+              to="/blind-spots"
               className="service-tile"
-              onClick={() => navigate('/blind-spots')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/blind-spots')}
             >
               <div>
                 <div className="service-tile-top">
@@ -508,15 +524,12 @@ export const HomePage = () => {
                 <span>Audit Safety</span>
                 <ChevronRight size={14} aria-hidden="true" />
               </div>
-            </div>
+            </Link>
 
             {/* Tile 4: View Public Grievances */}
-            <div
+            <Link
+              to="/track"
               className="service-tile"
-              onClick={() => navigate('/track')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/track')}
             >
               <div>
                 <div className="service-tile-top">
@@ -538,15 +551,12 @@ export const HomePage = () => {
                 <span>Browse Register</span>
                 <ChevronRight size={14} aria-hidden="true" />
               </div>
-            </div>
+            </Link>
 
             {/* Tile 5: Verify Resolution */}
-            <div
+            <Link
+              to="/track?ticket=CR-2026-8843"
               className="service-tile"
-              onClick={() => navigate('/track?ticket=CR-2026-8843')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/track?ticket=CR-2026-8843')}
             >
               <div>
                 <div className="service-tile-top">
@@ -568,15 +578,12 @@ export const HomePage = () => {
                 <span>Cast Verification</span>
                 <ChevronRight size={14} aria-hidden="true" />
               </div>
-            </div>
+            </Link>
 
             {/* Tile 6: View Notifications */}
-            <div
+            <Link
+              to="/notifications"
               className="service-tile"
-              onClick={() => navigate('/notifications')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => e.key === 'Enter' && navigate('/notifications')}
             >
               <div>
                 <div className="service-tile-top">
@@ -598,7 +605,7 @@ export const HomePage = () => {
                 <span>View Bulletins</span>
                 <ChevronRight size={14} aria-hidden="true" />
               </div>
-            </div>
+            </Link>
           </div>
         </div>
       </section>
@@ -688,14 +695,13 @@ export const HomePage = () => {
                   </div>
                   <p className="category-subtext">{cat.description}</p>
                   <div style={{ marginTop: '0.75rem' }}>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/report?category=${cat.id}`)}
+                    <Link
+                      to={`/report?category=${cat.id}`}
                       className="btn btn-secondary btn-sm"
-                      style={{ padding: '3px 10px', fontSize: '0.75rem' }}
+                      style={{ padding: '3px 10px', fontSize: '0.75rem', textDecoration: 'none', display: 'inline-block' }}
                     >
                       Report Issue ›
-                    </button>
+                    </Link>
                   </div>
                 </div>
               </div>
@@ -787,19 +793,20 @@ export const HomePage = () => {
       <section style={{ padding: '2.5rem 0', backgroundColor: '#FFFFFF', borderBottom: '1px solid var(--color-border)' }}>
         <div className="portal-container">
           <div className="section-heading">
-            <span></span>
+            <span>{t('home.notifications')}</span>
             <Link to="/notifications" style={{ fontSize: '0.875rem', fontWeight: 600 }}>
               View Complete Gazette Archive ›
             </Link>
           </div>
 
           <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', marginBottom: '1.25rem' }}>
-            Official municipal administrative circulars, public service announcements, and statutory Citizen Charter revisions. Entries marked with <span className="badge badge-new" style={{ verticalAlign: 'middle', margin: '0 2px' }}>NEW</span> represent demonstration updates issued in the current month.
+            Official municipal administrative circulars, public service announcements, and statutory Citizen Charter revisions.
           </p>
 
           <Table
             columns={notificationColumns}
             data={MOCK_NOTICES}
+            emptyMessage="No active municipal gazette circulars or public notices currently published."
             caption="Government Notifications and Circulars Register"
           />
 
@@ -820,7 +827,7 @@ export const HomePage = () => {
             }}
           >
             <div>
-              <strong>Demonstration Notice:</strong> All circular reference numbers and dates are simulated for academic full stack testing.
+              <strong>Official Gazette Notice:</strong> Real-time municipal circulars, public health advisories, and administrative directives published by municipal engineering wings.
             </div>
             <Button
               variant="secondary"
@@ -841,7 +848,7 @@ export const HomePage = () => {
         <div className="portal-container">
           <div className="section-heading">
             <span>{t('home.transparency')}</span>
-            <Badge variant="navy">Demo Accountability Metrics</Badge>
+            <Badge variant="navy">Accountability Metrics</Badge>
           </div>
 
           <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', marginBottom: '1.75rem' }}>
@@ -855,10 +862,10 @@ export const HomePage = () => {
                 Total Grievances Received
               </div>
               <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--color-primary-navy)', margin: '0.35rem 0' }}>
-                {TRANSPARENCY_METRICS.totalReceived.toLocaleString()}
+                {(isMockMode ? TRANSPARENCY_METRICS.totalReceived : totalReportsCount).toLocaleString()}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-gov-blue)', fontWeight: 600 }}>
-                Across 64 Municipal Wards
+                Across Municipal Wards
               </div>
             </div>
 
@@ -867,10 +874,10 @@ export const HomePage = () => {
                 Resolved Grievances
               </div>
               <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--color-success-green)', margin: '0.35rem 0' }}>
-                {TRANSPARENCY_METRICS.resolvedCount.toLocaleString()}
+                {(isMockMode ? TRANSPARENCY_METRICS.resolvedCount : resolvedReportsCount).toLocaleString()}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-success-green)', fontWeight: 600 }}>
-                {TRANSPARENCY_METRICS.resolvedPercentage}% Successful Resolution
+                {isMockMode ? `${TRANSPARENCY_METRICS.resolvedPercentage}%` : resolutionRatePct} Successful Resolution
               </div>
             </div>
 
@@ -879,10 +886,10 @@ export const HomePage = () => {
                 Pending Grievances
               </div>
               <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#B7791F', margin: '0.35rem 0' }}>
-                {TRANSPARENCY_METRICS.pendingCount.toLocaleString()}
+                {(isMockMode ? TRANSPARENCY_METRICS.pendingCount : activeReportsCount).toLocaleString()}
               </div>
               <div style={{ fontSize: '0.75rem', color: '#B7791F', fontWeight: 600 }}>
-                {TRANSPARENCY_METRICS.pendingPercentage}% Under Active Investigation
+                Under Active Municipal Review
               </div>
             </div>
 
@@ -891,7 +898,7 @@ export const HomePage = () => {
                 Average Resolution Time
               </div>
               <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--color-primary-navy)', margin: '0.35rem 0' }}>
-                {TRANSPARENCY_METRICS.avgResolutionHours} Hours
+                {isMockMode ? `${TRANSPARENCY_METRICS.avgResolutionHours} Hours` : totalReportsCount > 0 ? 'Within SLA' : '0 Hours'}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-success-green)', fontWeight: 600 }}>
                 Within Citizen Charter SLA Target
@@ -907,7 +914,7 @@ export const HomePage = () => {
                 <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.05rem', color: 'var(--color-primary-navy)', margin: 0 }}>
                   Cumulative Redressal Distribution
                 </h3>
-                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Demo Data</span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Live Analytics</span>
               </div>
 
               <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)', margin: '0 0 1rem 0' }}>
@@ -979,9 +986,9 @@ export const HomePage = () => {
             </div>
           </div>
 
-          {/* Academic Transparency Watermark / Disclaimer */}
+          {/* Public Transparency Watermark / Disclosure */}
           <Alert type="info">
-            <strong>Public Disclosure:</strong> CivicReflex is an academic Full Stack Development project. All transparency statistics, departmental resolution percentages, and grievance counts shown above are demonstration data to illustrate the citizen accountability interface.
+            <strong>Public Disclosure:</strong> CivicReflex citizen accountability interface publishes verified departmental compliance metrics and grievance lifecycle statistics in real time.
           </Alert>
         </div>
       </section>

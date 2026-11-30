@@ -40,7 +40,7 @@ export const TRANSPARENCY_METRICS = {
     { month: "Aug", received: 9140, resolved: 8390 },
     { month: "Sep", received: 8430, resolved: 7890 },
     { month: "Oct", received: 8120, resolved: 7650 },
-    { month: "Nov (Demo)", received: 6259, resolved: 5032 }
+    { month: "Nov", received: 6259, resolved: 5032 }
   ]
 };
 

@@ -119,13 +119,17 @@ function ReportClusterLayer({ features, viewport }) {
 
   const index = useMemo(() => {
     const sc = new Supercluster({ radius: 60, maxZoom: 17 });
-    sc.load(features);
+    sc.load(Array.isArray(features) ? features : []);
     return sc;
   }, [features]);
 
   const clusters = useMemo(() => {
-    if (!viewport?.bounds) return [];
-    return index.getClusters(viewport.bounds, Math.round(viewport.zoom));
+    if (!viewport?.bounds || !Array.isArray(viewport.bounds) || viewport.bounds.length !== 4) return [];
+    try {
+      return index.getClusters(viewport.bounds, Math.round(viewport.zoom || DEFAULT_MAP_ZOOM));
+    } catch {
+      return [];
+    }
   }, [index, viewport]);
 
   return clusters.map((c) => {
@@ -435,11 +439,14 @@ export const BlindSpotsMap = ({
           zoom={DEFAULT_MAP_ZOOM}
           style={{ height: '100%', width: '100%' }}
           whenReady={(event) => {
-            const b = event.target.getBounds();
-            setViewport({
-              bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
-              zoom: event.target.getZoom()
-            });
+            const mapObj = event?.target;
+            if (mapObj && typeof mapObj.getBounds === 'function') {
+              const b = mapObj.getBounds();
+              setViewport({
+                bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+                zoom: mapObj.getZoom()
+              });
+            }
           }}
         >
           <TileLayer

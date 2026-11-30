@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import Breadcrumbs from '../../components/common/Breadcrumbs';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import { SpeakButton } from '../../components/common/SpeakButton';
-import { useTranslation } from 'react-i18next';
 import Alert from '../../components/common/Alert';
 import LiveDataNotice from '../../components/common/LiveDataNotice';
 import { useReports } from '../../hooks/useReports';
@@ -26,11 +26,10 @@ import {
 
 function EvidencePhotoCard({ label, badgeText, badgeBg, badgeColor, src, emptyTitle, emptySubtitle, onEnlarge }) {
   const [imgError, setImgError] = useState(false);
-  const [prevSrc, setPrevSrc] = useState(src);
-  if (src !== prevSrc) {
-    setPrevSrc(src);
+
+  useEffect(() => {
     setImgError(false);
-  }
+  }, [src]);
 
   const hasValidImg = Boolean(src && !imgError);
 
@@ -150,6 +149,7 @@ function EvidencePhotoCard({ label, badgeText, badgeBg, badgeColor, src, emptyTi
 export const TrackComplaintPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const ticketParam = searchParams.get('ticket') || '';
 
   const { user, role } = useAuth();

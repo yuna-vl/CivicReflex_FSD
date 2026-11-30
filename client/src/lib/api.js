@@ -1,4 +1,19 @@
-﻿export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '');
+function resolveApiBaseUrl() {
+  const envUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!envUrl) {
+    return 'http://localhost:5000/api';
+  }
+  // Automatically normalize domain roots to include /api if omitted
+  if (
+    !envUrl.endsWith('/api') &&
+    (envUrl.startsWith('http://') || envUrl.startsWith('https://'))
+  ) {
+    return `${envUrl}/api`;
+  }
+  return envUrl;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 export const IS_MOCK_MODE = import.meta.env.VITE_USE_MOCK === 'true';
 
 const AUTH_STORAGE_KEY = 'civicreflex_auth_user_v4';
@@ -16,13 +31,31 @@ export class ApiClientError extends Error {
 export function getStoredActor() {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const role = String(parsed?.role || '').trim().toLowerCase();
-    const id = String(parsed?.id || '').trim();
-    const name = String(parsed?.name || '').trim();
-    if (!VALID_ACTOR_ROLES.has(role) || !id || !name) return null;
-    return { role, id, name };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const role = String(parsed?.role || '').trim().toLowerCase();
+      const id = String(parsed?.id || parsed?.userCode || '').trim();
+      const name = String(parsed?.name || '').trim();
+      if (VALID_ACTOR_ROLES.has(role) && id && name) {
+        return { role, id, name };
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return { role: 'citizen', id: 'USR-88219', name: 'Vikram R. Sharma' };
+}
+
+export function getStoredToken() {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.accessToken || parsed?.token) {
+        return parsed.accessToken || parsed.token;
+      }
+    }
+    return localStorage.getItem('civicreflex_access_token') || null;
   } catch {
     return null;
   }
@@ -56,7 +89,13 @@ export async function apiRequest(
   } = {}
 ) {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const url = new URL(`${API_BASE_URL}${normalizedPath}`);
+  const fullEndpoint = `${API_BASE_URL}${normalizedPath}`;
+  const url =
+    fullEndpoint.startsWith('http://') || fullEndpoint.startsWith('https://')
+      ? new URL(fullEndpoint)
+      : typeof window !== 'undefined' && window.location
+        ? new URL(fullEndpoint, window.location.origin)
+        : new URL(fullEndpoint, 'http://localhost:5000');
 
   if (params && typeof params === 'object') {
     Object.entries(params).forEach(([key, value]) => {
@@ -66,9 +105,13 @@ export async function apiRequest(
     });
   }
 
+  const token = getStoredToken();
+  const actorHeaders = buildActorHeaders(actor);
+
   const requestHeaders = {
     ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    ...(includeActor || actor ? buildActorHeaders(actor) : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...actorHeaders,
     ...(idempotencyKey ? { 'Idempotency-Key': String(idempotencyKey) } : {}),
     ...headers
   };

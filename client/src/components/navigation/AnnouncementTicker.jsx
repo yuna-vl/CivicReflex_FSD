@@ -9,7 +9,7 @@ export const AnnouncementTicker = () => {
 
   // Auto advance notice every 6 seconds unless paused
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || !TICKER_NOTICES || TICKER_NOTICES.length === 0) return;
 
     const timer = setInterval(() => {
       setCurrentIndex((prev) => (prev + 1) % TICKER_NOTICES.length);
@@ -17,6 +17,10 @@ export const AnnouncementTicker = () => {
 
     return () => clearInterval(timer);
   }, [isPaused]);
+
+  if (!TICKER_NOTICES || TICKER_NOTICES.length === 0) {
+    return null;
+  }
 
   const handlePrev = () => {
     setCurrentIndex((prev) => (prev - 1 + TICKER_NOTICES.length) % TICKER_NOTICES.length);
@@ -174,7 +178,7 @@ export const AnnouncementTicker = () => {
               textDecoration: 'none'
             }}
           >
-            View All ({TICKER_NOTICES.length})
+            View Gazette Notices
           </Link>
         </div>
       </div>

@@ -31,13 +31,11 @@ export const Navbar = () => {
   const { userReports } = useReports();
   const { role } = useAuth();
 
-  // Close menus on route change during render
-  const [prevPath, setPrevPath] = useState(location.pathname);
-  if (location.pathname !== prevPath) {
-    setPrevPath(location.pathname);
+  // Close menus on route change
+  useEffect(() => {
     setMobileMenuOpen(false);
     setServicesDropdownOpen(false);
-  }
+  }, [location.pathname]);
 
   // Click outside to close dropdown
   useEffect(() => {
@@ -471,7 +469,7 @@ export const Navbar = () => {
         </div>
 
         {/* Right Action: Dynamic Role Portal Button & Quick Login */}
-        <div style={{ display: 'none', md: 'flex', alignItems: 'center', gap: '0.5rem' }} className="d-sm-inline">
+        <div className="desktop-nav-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           {role === 'admin' ? (
             <NavLink
               to="/admin/dashboard"
@@ -628,12 +626,14 @@ export const Navbar = () => {
           <NavLink
             to="/"
             end
+            onClick={() => setMobileMenuOpen(false)}
             style={{ color: '#FFFFFF', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 600 }}
           >
             {t('nav.home')}
           </NavLink>
           <NavLink
             to="/dashboard"
+            onClick={() => setMobileMenuOpen(false)}
             style={{ color: 'var(--color-gold)', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <LayoutDashboard size={16} />
@@ -641,33 +641,46 @@ export const Navbar = () => {
           </NavLink>
           <NavLink
             to="/about"
+            onClick={() => setMobileMenuOpen(false)}
             style={{ color: '#FFFFFF', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 600 }}
           >
             About Us
           </NavLink>
           <NavLink
             to="/report"
+            onClick={() => setMobileMenuOpen(false)}
             style={{ color: '#FFFFFF', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 600 }}
           >
             Report an Issue
           </NavLink>
           <NavLink
             to="/blind-spots"
+            onClick={() => setMobileMenuOpen(false)}
             style={{ color: '#FFFFFF', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 600 }}
           >
             Blind Spots
           </NavLink>
           <NavLink
             to="/track"
+            onClick={() => setMobileMenuOpen(false)}
             style={{ color: '#FFFFFF', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 600 }}
           >
             Track Complaint
           </NavLink>
           <NavLink
             to="/notifications"
+            onClick={() => setMobileMenuOpen(false)}
             style={{ color: '#FFFFFF', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 600 }}
           >
             Notifications
+          </NavLink>
+          <NavLink
+            to="/login"
+            onClick={() => setMobileMenuOpen(false)}
+            style={{ color: 'var(--color-gold)', padding: '0.5rem 0', textDecoration: 'none', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px', borderTop: '1px solid #1E293B', marginTop: '0.5rem', paddingTop: '0.75rem' }}
+          >
+            <LogIn size={16} />
+            <span>Official Login & Role Switcher</span>
           </NavLink>
         </div>
       )}

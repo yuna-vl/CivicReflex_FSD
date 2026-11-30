@@ -24,12 +24,10 @@ export const OfficerLayout = () => {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
   // Close sidebar on path change
-  const [prevPath, setPrevPath] = useState(location.pathname);
-  if (location.pathname !== prevPath) {
-    setPrevPath(location.pathname);
+  React.useEffect(() => {
     setMobileSidebarOpen(false);
     setProfileDropdownOpen(false);
-  }
+  }, [location.pathname]);
 
   // Filter complaints assigned ONLY to this field officer's demonstration account
   const officerId = user?.id || 'OFF-PWD-014';
@@ -153,7 +151,7 @@ export const OfficerLayout = () => {
           {/* Right Role Switcher & Officer Profile */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             {/* Quick Switch for Professor / Evaluator */}
-            <div style={{ display: 'none', md: 'flex', gap: '0.5rem' }} className="d-sm-inline">
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
                 onClick={() => {

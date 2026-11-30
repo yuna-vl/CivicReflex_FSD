@@ -1,4 +1,4 @@
-import React, { useState,useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Breadcrumbs from '../../components/common/Breadcrumbs';
 import Card from '../../components/common/Card';
@@ -7,9 +7,6 @@ import { useTranslation } from 'react-i18next';
 import Alert from '../../components/common/Alert';
 import { VoiceInput } from '../../components/common/VoiceInput';
 import { CategoryPicker } from '../../components/common/CategoryPicker';
-import { compressImage } from '../../utils/compressImage';
-import { LocationPicker } from '../../components/common/LocationPicker';
-import { createIdempotencyKey } from '../../utils/idempotency';
 import { useReports } from '../../hooks/useReports';
 import {
   AlertCircle,
@@ -27,6 +24,7 @@ import { CIVIC_CATEGORIES } from '../../data/mockReports';
 import { queueReport, flushQueue } from '../../utils/offlineQueue';
 export const ReportIssuePage = () => {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const { submitReport, currentUser, isMockMode } = useReports();
 
   // Form State
@@ -38,8 +36,8 @@ export const ReportIssuePage = () => {
     ward: 'Ward 14 (South Zone)',
     landmark: '',
     severity: 'Medium',
-    citizenName: currentUser.name,
-    citizenPhone: '9876544821',
+    citizenName: currentUser?.name || 'Aarav Sharma',
+    citizenPhone: currentUser?.phone || '9876544821',
     latitude: '',
     longitude: ''
   });
@@ -600,7 +598,7 @@ useEffect(() => {
                         });
                       }}
                     >
-                      Fill Demo Pothole Data
+                      Fill Sample Form Data
                     </Button>
                   </div>
                 </form>

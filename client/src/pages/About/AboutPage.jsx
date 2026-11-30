@@ -6,7 +6,7 @@ import Badge from '../../components/common/Badge';
 import Alert from '../../components/common/Alert';
 import Emblem from '../../components/common/Emblem';
 import { SLA_TARGETS } from '../../data/mockStatistics';
-import { ShieldCheck, Users, Target, BookOpen, Award, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Target, Award, CheckCircle2 } from 'lucide-react';
 
 export const AboutPage = () => {
   const slaColumns = [

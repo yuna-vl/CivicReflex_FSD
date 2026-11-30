@@ -22,6 +22,10 @@ pnpm-debug.log*
 .env.*.local
 *.local
 
+# Nested subdirectories / scratch
+CivicReflex_FSD/
+/package-lock.json
+
 # Editor & OS files
 .vscode/*
 !.vscode/extensions.json
