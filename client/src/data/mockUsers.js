@@ -1,67 +1,4 @@
-// Mock Users and Role Directory Data for CivicReflex Portal
-
-export const DEMO_USERS = {
-  CITIZEN: {
-    id: 'USR-88219',
-    email: 'citizen@civicreflex.gov.in',
-    password: 'citizen123',
-    name: 'Vikram R. Sharma',
-    role: 'citizen',
-    designation: 'Registered Citizen Resident',
-    ward: 'Ward 14 (South Zone)',
-    phone: '+91 98765 44821',
-    memberSince: 'March 2026',
-    accountStatus: 'Active',
-    grievancesCount: 3,
-    verificationsCount: 12
-  },
-  AUTHORITY: {
-    id: 'AUTH-EXEC-001',
-    email: 'authority@civicreflex.gov.in',
-    password: 'authority123',
-    name: 'Er. Rameshwar Rao',
-    role: 'authority',
-    designation: 'Superintending Executive Engineer & Zonal Administrator',
-    department: 'Public Works & Municipal Infrastructure Directorate',
-    ward: 'All Wards (South & Central Zone HQ)',
-    phone: '+91 94220 11099',
-    memberSince: 'January 2024',
-    accountStatus: 'Active',
-    jurisdiction: 'South & Central Zones (Wards 01-24)',
-    badgeNumber: 'NIC-MC-EXEC-842'
-  },
-  FIELD_OFFICER: {
-    id: 'OFF-PWD-014',
-    email: 'officer.pwd@civicreflex.gov.in',
-    password: 'officer123',
-    name: 'Mr. V. Nair',
-    role: 'field_officer',
-    designation: 'Junior Engineer (Roads & Structural Maintenance)',
-    department: 'Roads and Infrastructure',
-    ward: 'Ward 14 (South Zone)',
-    phone: '+91 98231 77412',
-    memberSince: 'July 2024',
-    accountStatus: 'Active',
-    engineeringSquad: 'PWD Squad #4 (Ward 14 Quick Response)',
-    badgeNumber: 'NIC-MC-ENG-014'
-  },
-  ADMIN: {
-    id: 'ADM-SYS-001',
-    email: 'admin@civicreflex.gov.in',
-    password: 'admin123',
-    name: 'CivicReflex System Administrator',
-    role: 'admin',
-    designation: 'Principal System Administrator & Chief Data Custodian',
-    department: 'Digital Governance & Information Technology Cell',
-    ward: 'Central IT Cell (State Capital HQ)',
-    phone: '+91 99000 11223',
-    memberSince: 'January 2024',
-    accountStatus: 'Active',
-    lastLogin: 'Today, 09:30 AM',
-    permissions: 'Full System Administration, User Management, Content Moderation, Audit Log Supervision',
-    badgeNumber: 'NIC-SYS-ADM-001'
-  }
-};
+// Reference Directory Data for CivicReflex Portal (non-auth metadata only)
 
 export const INITIAL_USERS = [
   {
@@ -476,5 +413,3 @@ export const DEPARTMENTS_LIST = [
   'Drainage and Water Management',
   'Public Accessibility'
 ];
-
-export const CURRENT_USER = DEMO_USERS.CITIZEN;

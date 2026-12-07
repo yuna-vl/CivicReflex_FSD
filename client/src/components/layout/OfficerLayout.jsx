@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 
 export const OfficerLayout = () => {
-  const { user, logout, loginAsDemo } = useAuth();
+  const { user, logout } = useAuth();
   const { reports } = useReports();
   const navigate = useNavigate();
   const location = useLocation();
@@ -42,8 +42,8 @@ export const OfficerLayout = () => {
     (r) => r.status === 'Assigned' || r.status === 'In Progress'
   ).length;
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -148,16 +148,12 @@ export const OfficerLayout = () => {
             </div>
           </div>
 
-          {/* Right Role Switcher & Officer Profile */}
+          {/* Right Officer Profile */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            {/* Quick Switch for Professor / Evaluator */}
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
-                onClick={() => {
-                  loginAsDemo('AUTHORITY');
-                  navigate('/authority/dashboard');
-                }}
+                onClick={() => navigate('/')}
                 style={{
                   backgroundColor: '#1E293B',
                   border: '1px solid #334155',
@@ -167,26 +163,7 @@ export const OfficerLayout = () => {
                   borderRadius: '2px',
                   cursor: 'pointer'
                 }}
-                title="Switch session to Municipal Authority"
-              >
-                Authority Portal →
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  loginAsDemo('CITIZEN');
-                  navigate('/dashboard');
-                }}
-                style={{
-                  backgroundColor: '#1E293B',
-                  border: '1px solid #334155',
-                  color: '#CBD5E1',
-                  fontSize: '0.75rem',
-                  padding: '4px 8px',
-                  borderRadius: '2px',
-                  cursor: 'pointer'
-                }}
-                title="Switch session to Citizen portal"
+                title="Return to Public Civic Portal"
               >
                 Public Portal →
               </button>
@@ -341,10 +318,10 @@ export const OfficerLayout = () => {
               </span>
             </div>
             <div style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--color-primary-navy)' }}>
-              PWD Squad #4 (Ward 14)
+              {user?.engineeringSquad || 'Field Engineering Unit'}
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
-              Jurisdiction: Ward 14 (South Zone)
+              Jurisdiction: {user?.ward || 'GBA Assigned Jurisdiction'}
             </div>
           </div>
 

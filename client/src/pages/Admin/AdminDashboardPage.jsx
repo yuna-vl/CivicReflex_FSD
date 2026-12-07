@@ -4,6 +4,7 @@ import { useReports } from '../../hooks/useReports';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
+import AdminSystemTelemetryPanel from '../../components/common/AdminSystemTelemetryPanel';
 import {
   Users,
   FileText,
@@ -27,7 +28,7 @@ export const AdminDashboardPage = () => {
   const totalGrievances = reports?.length || 0;
 
   const pendingModeration = (reports || []).filter(
-    (r) => r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review'
+    (r) => r.moderationStatus === 'Pending' || r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review'
   );
 
   const activeWardsCount = (wardsList || []).filter((w) => w.status === 'Active').length;
@@ -83,7 +84,7 @@ export const AdminDashboardPage = () => {
       >
         <div>
           <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
-            National Informatics Centre • Central Digital Governance Directorate
+            CivicReflex Platform • Central Governance Directorate
           </div>
           <h1 style={{ fontFamily: 'var(--font-serif)', color: 'var(--color-primary-navy)', fontSize: '1.5rem', margin: '0.25rem 0' }}>
             System Administration & Platform Command Overview
@@ -225,7 +226,7 @@ export const AdminDashboardPage = () => {
             {activeWardsCount}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-            Covering 4 geographic municipal zones
+            Covering 5 GBA City Corporations
           </div>
         </div>
 
@@ -279,7 +280,7 @@ export const AdminDashboardPage = () => {
             100%
           </div>
           <div style={{ fontSize: '0.75rem', color: '#15803D', fontWeight: 600 }}>
-            NIC GovNet Gateway: Nominal
+            API Gateway: Nominal
           </div>
         </div>
       </div>
@@ -624,6 +625,8 @@ export const AdminDashboardPage = () => {
           </Card.Body>
         </Card>
       </div>
+
+      <AdminSystemTelemetryPanel />
     </div>
   );
 };

@@ -1,106 +1,175 @@
 /**
  * worker.js  (server/worker.js)
  *
- * Purpose:
- * Standalone entry point for the async worker process.
+ * Standalone entry point for the async BullMQ worker & outbox process.
  * Run as a SEPARATE process from the API server:
- *
- *   node server/worker.js          # production
- *   nodemon server/worker.js       # development
- *   npm run worker --prefix server  # via npm script
- *
- * This process starts all BullMQ workers (classification, duplicate-detection,
- * sla, notifications) and handles graceful shutdown on SIGTERM / SIGINT by
- * closing every worker and queue before exiting.
- *
- * Environment variables (with defaults):
- *   WORKER_CONCURRENCY_CLASSIFICATION     (default: 5)
- *   WORKER_CONCURRENCY_DUPLICATE_DETECTION (default: 3)
- *   WORKER_CONCURRENCY_SLA                (default: 5)
- *   WORKER_CONCURRENCY_NOTIFICATIONS      (default: 10)
- *   LOG_LEVEL                             (default: info)
- *   REDIS_HOST / REDIS_PORT / REDIS_PASSWORD / REDIS_DB
+ *   npm run worker --prefix server
+ *   npm run worker:dev --prefix server
  */
 
-// Load env vars before anything else
-require('./src/config/env');
-
+const env = require('./src/config/env');
+const os = require('os');
+const mongoose = require('mongoose');
+const connectDB = require('./src/config/db');
 const logger = require('./src/config/logger');
 
-const { createClassificationWorker } = require('./src/workers/classificationWorker');
 const { createDuplicateDetectionWorker } = require('./src/workers/duplicateDetectionWorker');
-const { createSlaWorker } = require('./src/workers/slaWorker');
+const { createSlaWorker, registerSlaScheduler, markSlaWorkerShuttingDown } = require('./src/workers/slaWorker');
 const { createNotificationsWorker } = require('./src/workers/notificationsWorker');
+const { processPendingOutboxEvents } = require('./src/modules/notifications/outbox.service');
+const { recoverPendingDuplicateChecks } = require('./src/modules/duplicates/duplicates.service');
+const { initializeSlaSettings, getSlaSettingsStatus } = require('./src/modules/settings/settings.service');
+const WorkerHeartbeat = require('./src/modules/workers/workerHeartbeat.model');
 
 const {
-  classificationQueue,
   duplicateDetectionQueue,
   slaQueue,
   notificationsQueue,
   deadLetterQueue
 } = require('./src/queues');
 
-const {
-  workerConcurrencyClassification,
-  workerConcurrencyDuplicateDetection,
-  workerConcurrencySla,
-  workerConcurrencyNotifications
-} = require('./src/config/env');
+const WORKER_ID = `${os.hostname()}-${process.pid}`;
+let workers = [];
+let heartbeatTimer = null;
+let outboxTimer = null;
+let dupRecoveryTimer = null;
 
-// ── Start workers ─────────────────────────────────────────────────────────────
+const recordHeartbeat = async (status = 'online') => {
+  try {
+    const update = {
+      pid: process.pid,
+      status,
+      queues: workers.map((w) => w.name),
+      flags: {
+        slaMonitoringEnabled: env.slaMonitoringEnabled,
+        notificationWorkerEnabled: env.notificationWorkerEnabled,
+        emailNotificationsEnabled: env.emailNotificationsEnabled,
+        outboxProcessorEnabled: env.outboxProcessorEnabled,
+        duplicateDetectionEnabled: env.duplicateDetectionEnabled,
+        duplicateWorkerEnabled: env.duplicateWorkerEnabled
+      },
+      lastHeartbeatAt: new Date()
+    };
+    if (status === 'stopped') {
+      update.stoppedAt = new Date();
+    }
+    await WorkerHeartbeat.findOneAndUpdate(
+      { workerId: WORKER_ID },
+      { $set: update, $setOnInsert: { workerId: WORKER_ID, startedAt: new Date() } },
+      { upsert: true }
+    );
+  } catch (err) {
+    logger.warn({ err }, '[Worker] Heartbeat update failed (non-fatal)');
+  }
+};
 
-logger.info('[Worker] Starting CivicReflex worker process…');
+let slaWorkerStarted = false;
 
-const workers = [
-  createClassificationWorker(workerConcurrencyClassification),
-  createDuplicateDetectionWorker(workerConcurrencyDuplicateDetection),
-  createSlaWorker(workerConcurrencySla),
-  createNotificationsWorker(workerConcurrencyNotifications)
-];
+const ensureSlaWorkerAndScheduler = async () => {
+  const initRes = await initializeSlaSettings({ createIfMissing: true });
+  if (!initRes.ok) {
+    logger.error(
+      { slaSettings: getSlaSettingsStatus() },
+      '[Worker] SLA settings not initialized — deferring SLA worker & scheduler until configuration recovers'
+    );
+    return false;
+  }
 
-logger.info(
-  {
-    classification: workerConcurrencyClassification,
-    duplicateDetection: workerConcurrencyDuplicateDetection,
-    sla: workerConcurrencySla,
-    notifications: workerConcurrencyNotifications
-  },
-  '[Worker] All workers started – concurrency settings'
-);
+  if (!slaWorkerStarted) {
+    workers.push(createSlaWorker(env.workerConcurrencySla));
+    await registerSlaScheduler();
+    slaWorkerStarted = true;
+    logger.info('[Worker] SLA worker and scheduler started with validated MongoDB settings');
+  }
+  return true;
+};
 
-// ── Graceful shutdown ─────────────────────────────────────────────────────────
+const startWorkers = async () => {
+  await connectDB();
+
+  workers = [
+    createDuplicateDetectionWorker(env.workerConcurrencyDuplicateDetection),
+    createNotificationsWorker(env.workerConcurrencyNotifications)
+  ];
+
+  // Initialize SLA settings BEFORE starting SLA worker or scheduler
+  await ensureSlaWorkerAndScheduler();
+  await recordHeartbeat('online');
+
+  heartbeatTimer = setInterval(async () => {
+    if (!slaWorkerStarted) {
+      await ensureSlaWorkerAndScheduler().catch(() => {});
+    }
+    recordHeartbeat('online');
+  }, 30000);
+  if (heartbeatTimer.unref) heartbeatTimer.unref();
+
+  if (env.outboxProcessorEnabled) {
+    outboxTimer = setInterval(() => {
+      processPendingOutboxEvents({ workerId: WORKER_ID }).catch((err) => {
+        logger.error({ err }, '[Worker] Outbox sweep failed');
+      });
+    }, 10000);
+    if (outboxTimer.unref) outboxTimer.unref();
+    logger.info('[Worker] NotificationOutbox processor loop enabled (10s interval)');
+  } else {
+    logger.info('[Worker] OUTBOX_PROCESSOR_ENABLED is false — outbox loop not activated');
+  }
+
+  if (env.duplicateDetectionEnabled && env.duplicateWorkerEnabled) {
+    dupRecoveryTimer = setInterval(() => {
+      recoverPendingDuplicateChecks({ holderId: `dup-recovery-${WORKER_ID}` }).catch((err) => {
+        logger.error({ err }, '[Worker] Duplicate recovery sweep failed');
+      });
+    }, 30000);
+    if (dupRecoveryTimer.unref) dupRecoveryTimer.unref();
+    logger.info('[Worker] Duplicate-detection Redis recovery sweeper enabled (30s interval)');
+  }
+
+  logger.info(
+    {
+      workerId: WORKER_ID,
+      duplicateDetection: env.workerConcurrencyDuplicateDetection,
+      sla: env.workerConcurrencySla,
+      notifications: env.workerConcurrencyNotifications
+    },
+    '[Worker] All workers started'
+  );
+};
+
+if (require.main === module) {
+  startWorkers().catch((err) => {
+    logger.error({ err }, '[Worker] Failed to start worker process');
+    process.exit(1);
+  });
+}
 
 const queues = [
-  classificationQueue,
   duplicateDetectionQueue,
   slaQueue,
   notificationsQueue,
   deadLetterQueue
 ];
 
-/**
- * Gracefully shuts down all workers and queues, then exits.
- * Workers stop accepting new jobs immediately; in-flight jobs are allowed to
- * finish (or time out) before the process exits.
- *
- * @param {string} signal - The OS signal that triggered shutdown
- */
 const shutdown = async (signal) => {
-  logger.warn({ signal }, '[Worker] Shutdown signal received – closing workers…');
+  logger.warn({ signal, workerId: WORKER_ID }, '[Worker] Shutdown signal received – closing workers…');
+  markSlaWorkerShuttingDown();
+  if (heartbeatTimer) clearInterval(heartbeatTimer);
+  if (outboxTimer) clearInterval(outboxTimer);
+  if (dupRecoveryTimer) clearInterval(dupRecoveryTimer);
 
   try {
-    // Close all workers in parallel (each waits for in-flight jobs)
     await Promise.all(workers.map((w) => w.close()));
-    logger.info('[Worker] All workers closed');
-
-    // Close all queue connections
     await Promise.all(queues.map((q) => q.close()));
-    logger.info('[Worker] All queue connections closed');
+    await recordHeartbeat('stopped');
 
-    logger.info('[Worker] Graceful shutdown complete – goodbye');
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
+    logger.info('[Worker] Graceful shutdown complete');
     process.exit(0);
   } catch (err) {
-    logger.error({ err }, '[Worker] Error during shutdown – forcing exit');
+    logger.error({ err }, '[Worker] Error during graceful shutdown');
     process.exit(1);
   }
 };
@@ -108,12 +177,4 @@ const shutdown = async (signal) => {
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
-// Catch unhandled promise rejections so the process doesn't silently die
-process.on('unhandledRejection', (reason) => {
-  logger.error({ reason }, '[Worker] Unhandled promise rejection');
-});
-
-process.on('uncaughtException', (err) => {
-  logger.error({ err }, '[Worker] Uncaught exception – shutting down');
-  shutdown('uncaughtException').catch(() => process.exit(1));
-});
+module.exports = { startWorkers, ensureSlaWorkerAndScheduler, recordHeartbeat, shutdown };

@@ -19,6 +19,7 @@ const BlindSpotsPage = lazy(() => import('./pages/BlindSpots/BlindSpotsPage').th
 const TrackComplaintPage = lazy(() => import('./pages/Tracking/TrackComplaintPage').then((m) => ({ default: m.TrackComplaintPage || m.default })));
 const NotificationsPage = lazy(() => import('./pages/Notifications/NotificationsPage').then((m) => ({ default: m.NotificationsPage || m.default })));
 const LoginPage = lazy(() => import('./pages/Auth/LoginPage').then((m) => ({ default: m.LoginPage || m.default })));
+const RegisterPage = lazy(() => import('./pages/Auth/RegisterPage').then((m) => ({ default: m.RegisterPage || m.default })));
 
 // Authority Portal Layout & Pages
 import AuthorityLayout from './components/layout/AuthorityLayout';
@@ -33,6 +34,7 @@ const AuthorityDashboardPage = lazy(() => import('./pages/Authority/AuthorityDas
 const AuthorityGrievancesPage = lazy(() => import('./pages/Authority/AuthorityGrievancesPage').then((m) => ({ default: m.AuthorityGrievancesPage || m.default })));
 const AuthorityAssignmentsPage = lazy(() => import('./pages/Authority/AuthorityAssignmentsPage').then((m) => ({ default: m.AuthorityAssignmentsPage || m.default })));
 const AuthorityBlindSpotsPage = lazy(() => import('./pages/Authority/AuthorityBlindSpotsPage').then((m) => ({ default: m.AuthorityBlindSpotsPage || m.default })));
+const AuthorityDuplicatesPage = lazy(() => import('./pages/Authority/AuthorityDuplicatesPage').then((m) => ({ default: m.AuthorityDuplicatesPage || m.default })));
 const AuthorityAnalyticsPage = lazy(() => import('./pages/Authority/AuthorityAnalyticsPage').then((m) => ({ default: m.AuthorityAnalyticsPage || m.default })));
 const AuthorityProfilePage = lazy(() => import('./pages/Authority/AuthorityProfilePage').then((m) => ({ default: m.AuthorityProfilePage || m.default })));
 const OfficerDashboardPage = lazy(() => import('./pages/Officer/OfficerDashboardPage').then((m) => ({ default: m.OfficerDashboardPage || m.default })));
@@ -43,6 +45,7 @@ const AdminDashboardPage = lazy(() => import('./pages/Admin/AdminDashboardPage')
 const AdminUsersPage = lazy(() => import('./pages/Admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage || m.default })));
 const AdminModerationPage = lazy(() => import('./pages/Admin/AdminModerationPage').then((m) => ({ default: m.AdminModerationPage || m.default })));
 const AdminWardsPage = lazy(() => import('./pages/Admin/AdminWardsPage').then((m) => ({ default: m.AdminWardsPage || m.default })));
+const AdminNoticesPage = lazy(() => import('./pages/Admin/AdminNoticesPage').then((m) => ({ default: m.AdminNoticesPage || m.default })));
 const AdminDepartmentsPage = lazy(() => import('./pages/Admin/AdminDepartmentsPage').then((m) => ({ default: m.AdminDepartmentsPage || m.default })));
 const AdminCategoriesPage = lazy(() => import('./pages/Admin/AdminCategoriesPage').then((m) => ({ default: m.AdminCategoriesPage || m.default })));
 const AdminAuditLogsPage = lazy(() => import('./pages/Admin/AdminAuditLogsPage').then((m) => ({ default: m.AdminAuditLogsPage || m.default })));
@@ -107,6 +110,7 @@ export function App() {
                 <Route path="track" element={<TrackComplaintPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="login" element={<LoginPage />} />
+                <Route path="register" element={<RegisterPage />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Route>
 
@@ -124,6 +128,7 @@ export function App() {
                 <Route path="grievances" element={<AuthorityGrievancesPage />} />
                 <Route path="assignments" element={<AuthorityAssignmentsPage />} />
                 <Route path="blind-spots" element={<AuthorityBlindSpotsPage />} />
+                <Route path="duplicates" element={<AuthorityDuplicatesPage />} />
                 <Route path="analytics" element={<AuthorityAnalyticsPage />} />
                 <Route path="profile" element={<AuthorityProfilePage />} />
               </Route>
@@ -158,6 +163,7 @@ export function App() {
                 <Route path="users" element={<AdminUsersPage />} />
                 <Route path="moderation" element={<AdminModerationPage />} />
                 <Route path="wards" element={<AdminWardsPage />} />
+                <Route path="notices" element={<AdminNoticesPage />} />
                 <Route path="departments" element={<AdminDepartmentsPage />} />
                 <Route path="categories" element={<AdminCategoriesPage />} />
                 <Route path="audit-logs" element={<AdminAuditLogsPage />} />

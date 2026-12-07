@@ -96,9 +96,47 @@ const reportSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    wardUid: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    corporationId: {
+      type: Number,
+      default: null
+    },
+    corporationName: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    division: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    subdivision: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    wardAssignmentStatus: {
+      type: String,
+      enum: ['assigned', 'unassigned', 'ambiguous', 'legacy'],
+      default: 'assigned'
+    },
+    legacyWard: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    migratedAt: {
+      type: Date,
+      default: null
+    },
     wardNumber: {
       type: String,
-      required: [true, 'Ward number is required (e.g. Ward 14)'],
+      default: 'Unassigned',
       trim: true
     },
     landmark: {
@@ -117,6 +155,14 @@ const reportSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    media: [
+      {
+        _id: false,
+        url: { type: String, required: true, trim: true },
+        type: { type: String, enum: ['image', 'video'], default: 'image' },
+        name: { type: String, trim: true }
+      }
+    ],
     status: {
       type: String,
       enum: REPORT_STATUSES,
@@ -186,6 +232,10 @@ const reportSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    flaggedBy: {
+      type: [String],
+      default: []
+    },
     moderationStatus: {
       type: String,
       enum: ['None', 'Pending', 'Approved', 'Rejected', 'Duplicate', 'Clarification Requested', 'Escalated'],
@@ -217,6 +267,35 @@ const reportSchema = new mongoose.Schema(
     isSeed: {
       type: Boolean,
       default: false
+    },
+
+    // Phase 3: Authority-controlled duplicate/merge metadata
+    canonicalReportId: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    mergedIntoTicketNumber: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    mergedAt: {
+      type: Date,
+      default: null
+    },
+    mergedBy: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    duplicateCheckedAt: {
+      type: Date,
+      default: null
+    },
+    duplicateCandidateIds: {
+      type: [String],
+      default: []
     }
   },
   {
@@ -230,7 +309,14 @@ reportSchema.index({ geo: '2dsphere' });
 
 // 2. Compound index for common query filtering and sorting
 reportSchema.index({ wardNumber: 1, status: 1, reportedAt: -1, _id: -1 });
+reportSchema.index({ corporationId: 1, wardUid: 1, status: 1, reportedAt: -1 });
+reportSchema.index({ division: 1, subdivision: 1, reportedAt: -1 });
+reportSchema.index({ wardAssignmentStatus: 1, reportedAt: -1 });
+reportSchema.index({ createdAt: -1, moderationStatus: 1 });
 reportSchema.index({ reportedAt: -1, _id: -1 });
+reportSchema.index({ category: 1, status: 1, reportedAt: -1 });
+reportSchema.index({ canonicalReportId: 1 });
+reportSchema.index({ duplicateCheckedAt: 1, createdAt: 1 });
 
 // 3. Unique sparse index on idempotency key to prevent duplicate submissions
 reportSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
@@ -247,6 +333,7 @@ const transformReport = (doc, ret, options) => {
 
   delete ret.idempotencyKey;
   delete ret.verifiedBy;
+  delete ret.flaggedBy;
 
   if (ret.isAnonymous) {
     delete ret.createdBy;

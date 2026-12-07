@@ -7,8 +7,7 @@ import Badge from '../../components/common/Badge';
 import Table from '../../components/common/Table';
 import Alert from '../../components/common/Alert';
 import { useReports } from '../../hooks/useReports';
-import { CIVIC_CATEGORIES } from '../../data/mockReports';
-import { SLA_TARGETS } from '../../data/mockStatistics';
+import { useCategories } from '../../hooks/useCategories';
 import {
   AlertCircle,
   EyeOff,
@@ -24,11 +23,12 @@ import {
 export const CitizenServicesPage = () => {
   const navigate = useNavigate();
   const { reports = [], isMockMode } = useReports();
+  const { categories: liveCategories, loading: categoriesLoading, error: categoriesError, reload: reloadCategories } = useCategories();
 
   const getCategoryActiveCount = (catId, catName) => {
     if (isMockMode) {
-      const found = CIVIC_CATEGORIES.find((c) => c.id === catId);
-      return found ? found.count : 0;
+      const found = liveCategories.find((c) => c.id === catId || c.key === catId);
+      return found?.count ?? 0;
     }
     return reports.filter((r) => {
       const rCat = (r.category || '').toLowerCase();
@@ -140,38 +140,55 @@ export const CitizenServicesPage = () => {
           <div className="section-heading">
             <span>Recognized Civic Redressal Categories</span>
           </div>
-          <div className="grid-3" style={{ gap: '1rem' }}>
-            {CIVIC_CATEGORIES.map((cat) => (
-              <div
-                key={cat.id}
-                style={{
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid var(--color-border)',
-                  padding: '1rem',
-                  borderRadius: '2px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between'
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600, color: 'var(--color-primary-navy)', fontSize: '0.9375rem' }}>
-                    {cat.name}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: '2px' }}>
-                    {getCategoryActiveCount(cat.id, cat.name).toLocaleString()} Active Reports
-                  </div>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => navigate(`/report?category=${cat.id}`)}
+          {categoriesLoading ? (
+            <div style={{ padding: '1rem', backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)' }}>
+              Loading civic categories...
+            </div>
+          ) : categoriesError ? (
+            <Alert type="warning" title="Unable to Load Categories">
+              {categoriesError}{' '}
+              <Button variant="secondary" size="sm" onClick={reloadCategories} style={{ marginLeft: '0.5rem' }}>
+                Retry
+              </Button>
+            </Alert>
+          ) : liveCategories.length === 0 ? (
+            <div style={{ padding: '1rem', backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)' }}>
+              No active categories available.
+            </div>
+          ) : (
+            <div className="grid-3" style={{ gap: '1rem' }}>
+              {liveCategories.map((cat) => (
+                <div
+                  key={cat.id}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    border: '1px solid var(--color-border)',
+                    padding: '1rem',
+                    borderRadius: '2px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
+                  }}
                 >
-                  Report
-                </Button>
-              </div>
-            ))}
-          </div>
+                  <div>
+                    <div style={{ fontWeight: 600, color: 'var(--color-primary-navy)', fontSize: '0.9375rem' }}>
+                      {cat.name}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: '2px' }}>
+                      {getCategoryActiveCount(cat.key || cat.id, cat.name).toLocaleString()} Active Reports
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => navigate(`/report?category=${encodeURIComponent(cat.key || cat.name)}`)}
+                  >
+                    Report
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Statutory Escalation Matrix */}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Emblem from '../common/Emblem';
 import {
@@ -7,10 +7,69 @@ import {
   X
 } from 'lucide-react';
 import Button from '../common/Button';
+import { apiRequest, IS_MOCK_MODE } from '../../lib/api';
+
+const VISIT_SESSION_KEY = 'civicreflex_visit_counted';
+
+const EMERGENCY_HELPLINES = [
+  { number: '1533', label: 'BBMP Municipal / Civic Complaints' },
+  { number: '112', label: 'National Emergency Helpline' },
+  { number: '1091', label: 'Women Safety Helpline' },
+  { number: '1098', label: 'Child Helpline' },
+  { number: '1077', label: 'District Disaster Control Room' },
+  { number: '1916', label: 'BWSSB Water & Sewerage Complaints' },
+  { number: '1912', label: 'BESCOM Electricity Complaints' }
+];
 
 export const Footer = () => {
   // Modal states for policies and contact info so no links are broken
   const [activeModal, setActiveModal] = useState(null);
+  const [visitorCount, setVisitorCount] = useState(null);
+  const didFetchVisitorsRef = useRef(false);
+
+  useEffect(() => {
+    if (IS_MOCK_MODE || didFetchVisitorsRef.current) return;
+    didFetchVisitorsRef.current = true;
+
+    let active = true;
+    const syncVisitors = async () => {
+      try {
+        let alreadyCounted = false;
+        try {
+          alreadyCounted = typeof sessionStorage !== 'undefined' && sessionStorage.getItem(VISIT_SESSION_KEY) === '1';
+        } catch {
+          alreadyCounted = false;
+        }
+
+        const data = await apiRequest('/stats/visitors', {
+          method: alreadyCounted ? 'GET' : 'POST'
+        });
+
+        if (!alreadyCounted) {
+          try {
+            if (typeof sessionStorage !== 'undefined') {
+              sessionStorage.setItem(VISIT_SESSION_KEY, '1');
+            }
+          } catch {
+            // Ignore storage errors in restricted browsing modes
+          }
+        }
+
+        if (active && typeof data?.totalVisitors === 'number') {
+          setVisitorCount(data.totalVisitors);
+        }
+      } catch {
+        if (active) {
+          setVisitorCount(null);
+        }
+      }
+    };
+
+    syncVisitors();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const openModal = (type) => setActiveModal(type);
   const closeModal = () => setActiveModal(null);
@@ -31,47 +90,82 @@ export const Footer = () => {
         style={{
           backgroundColor: '#0B2545',
           borderBottom: '1px solid #1E3A5F',
-          padding: '0.625rem 0',
+          padding: '0.875rem 0',
           fontSize: '0.8125rem'
         }}
       >
-        <div
-          className="portal-container"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '0.75rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <div className="portal-container">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem',
+              marginBottom: '0.625rem'
+            }}
+          >
             <Phone size={15} color="var(--color-gold)" />
-            <span style={{ fontWeight: 700, color: '#FFFFFF', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Citizen Civic & Emergency Helplines:
+            <span
+              style={{
+                fontWeight: 700,
+                color: '#FFFFFF',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                fontSize: '0.75rem'
+              }}
+            >
+              Citizen Civic &amp; Emergency Helplines
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', fontSize: '0.75rem' }}>
-            <span>
-              <strong style={{ color: 'var(--color-gold)' }}>1916:</strong> Municipal Control Room
-            </span>
-            <span>•</span>
-            <span>
-              <strong style={{ color: 'var(--color-gold)' }}>112:</strong> National Emergency
-            </span>
-            <span>•</span>
-            <span>
-              <strong style={{ color: 'var(--color-gold)' }}>1091:</strong> Women Safety Helpline
-            </span>
-            <span>•</span>
-            <span>
-              <strong style={{ color: 'var(--color-gold)' }}>1098:</strong> Childline
-            </span>
-            <span>•</span>
-            <span>
-              <strong style={{ color: 'var(--color-gold)' }}>1077:</strong> Disaster Relief Desk
-            </span>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
+              gap: '0.5rem'
+            }}
+          >
+            {EMERGENCY_HELPLINES.map((item) => (
+              <div
+                key={item.number}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.625rem',
+                  backgroundColor: '#0F294D',
+                  border: '1px solid #1E3A5F',
+                  borderRadius: '2px',
+                  padding: '0.4rem 0.625rem'
+                }}
+              >
+                <span
+                  style={{
+                    minWidth: '46px',
+                    textAlign: 'center',
+                    backgroundColor: '#081C38',
+                    border: '1px solid rgba(212, 175, 55, 0.35)',
+                    color: 'var(--color-gold)',
+                    fontWeight: 700,
+                    fontFamily: 'monospace',
+                    fontSize: '0.8125rem',
+                    padding: '2px 6px',
+                    borderRadius: '2px',
+                    flexShrink: 0
+                  }}
+                >
+                  {item.number}
+                </span>
+                <span
+                  style={{
+                    color: '#E2E8F0',
+                    fontSize: '0.75rem',
+                    lineHeight: 1.3,
+                    fontWeight: 500
+                  }}
+                >
+                  {item.label}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>
@@ -254,35 +348,8 @@ export const Footer = () => {
                 letterSpacing: '0.04em'
               }}
             >
-              Contact & Important Links
+              Important Links
             </h4>
-
-            {/* Contact Information Box */}
-            <div
-              style={{
-                backgroundColor: '#0F294D',
-                border: '1px solid #1E3A5F',
-                borderRadius: '2px',
-                padding: '0.75rem',
-                marginBottom: '1rem',
-                fontSize: '0.8125rem',
-                lineHeight: 1.6
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--color-gold)', fontWeight: 700, marginBottom: '4px' }}>
-                <Phone size={14} />
-                <span>Contact Information</span>
-              </div>
-              <div style={{ color: '#CBD5E1' }}>
-                <strong>Toll-Free:</strong> 1800-11-2484
-              </div>
-              <div style={{ color: '#CBD5E1' }}>
-                <strong>Email:</strong> support@civicreflex.local
-              </div>
-              <div style={{ color: '#CBD5E1' }}>
-                <strong>Hours:</strong> Mon – Sat, 08:00 AM – 08:00 PM
-              </div>
-            </div>
 
             {/* Important Links */}
             <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: '#94A3B8', marginBottom: '0.35rem' }}>
@@ -335,7 +402,7 @@ export const Footer = () => {
             >
               <span style={{ fontSize: '0.6875rem', color: '#94A3B8' }}>Total Portal Visitors:</span>
               <span style={{ fontSize: '0.875rem', fontWeight: 700, color: 'var(--color-gold)', fontFamily: 'monospace' }}>
-                02,481,930
+                {visitorCount !== null ? Number(visitorCount).toLocaleString('en-IN') : '—'}
               </span>
             </div>
           </div>

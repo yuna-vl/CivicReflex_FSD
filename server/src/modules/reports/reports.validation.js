@@ -28,9 +28,9 @@ const createReportSchema = z.object({
     .min(1, 'Description cannot be empty'),
 
   wardNumber: z
-    .string({ required_error: 'Ward number is required' })
+    .string()
     .trim()
-    .min(1, 'Ward number cannot be empty'),
+    .optional(),
 
   type: z.enum(['issue', 'experience']).optional(),
   subcategory: z.string().trim().optional(),
@@ -38,6 +38,16 @@ const createReportSchema = z.object({
   zone: z.string().trim().optional(),
   landmark: z.string().trim().optional(),
   photoUrl: z.string().trim().optional(),
+  media: z
+    .array(
+      z.object({
+        url: z.string().trim().min(1),
+        type: z.enum(['image', 'video']).default('image'),
+        name: z.string().trim().max(200).optional()
+      })
+    )
+    .max(6, 'At most 6 media attachments are allowed per report')
+    .optional(),
   severity: z.enum(['Low', 'Medium', 'High', 'Critical']).optional(),
   timeOfDay: z.string().trim().optional(),
   isAnonymous: z.boolean().optional(),
@@ -55,7 +65,18 @@ const verifyReportSchema = z.object({
     .min(1, 'userId cannot be empty')
 });
 
+const flagReportSchema = z
+  .object({
+    reason: z
+      .string({ required_error: 'Flag reason is required' })
+      .trim()
+      .min(1, 'Flag reason is required')
+      .max(1000)
+  })
+  .strict();
+
 module.exports = {
   createReportSchema,
-  verifyReportSchema
+  verifyReportSchema,
+  flagReportSchema
 };

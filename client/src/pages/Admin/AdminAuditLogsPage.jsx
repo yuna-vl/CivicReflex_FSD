@@ -8,11 +8,12 @@ import {
   Search,
   Download,
   Eye,
-  X
+  X,
+  ShieldCheck
 } from 'lucide-react';
 
 export const AdminAuditLogsPage = () => {
-  const { auditLogs } = useReports();
+  const { auditLogs, exportAuditLogsCsv, verifyAuditChain } = useReports();
 
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [actionCategory, setActionCategory] = useState('ALL');
@@ -48,10 +49,40 @@ export const AdminAuditLogsPage = () => {
     });
   }, [auditLogs, roleFilter, actionCategory, searchQuery]);
 
-  const handleExport = () => {
-    setExportFeedback(
-      `Audit Register exported: ${filteredLogs.length} verified administrative records downloaded as tamper-evident CSV archive.`
-    );
+  const handleExport = async () => {
+    const res = await exportAuditLogsCsv();
+    if (res?.success) {
+      setExportFeedback({
+        type: 'success',
+        title: 'Export Completed',
+        message: `Audit Register exported: ${filteredLogs.length} verified administrative records downloaded as tamper-evident CSV archive.`
+      });
+    } else {
+      setExportFeedback({
+        type: 'alert',
+        title: 'Export Failed',
+        message: res?.error || 'Unable to export audit register.'
+      });
+    }
+  };
+
+  const handleVerifyChain = async () => {
+    const res = await verifyAuditChain();
+    if (res?.success) {
+      setExportFeedback({
+        type: res.valid ? 'success' : 'alert',
+        title: res.valid ? 'Hash Chain Verified' : 'Integrity Warning',
+        message: res.valid
+          ? `Cryptographic audit hash chain verified intact across ${res.checked || filteredLogs.length} entries.`
+          : `Hash chain verification reported an issue at entry ${res.brokenAt || 'unknown'}.`
+      });
+    } else {
+      setExportFeedback({
+        type: 'alert',
+        title: 'Verification Failed',
+        message: res?.error || 'Unable to verify audit hash chain.'
+      });
+    }
   };
 
   return (
@@ -74,7 +105,7 @@ export const AdminAuditLogsPage = () => {
       >
         <div>
           <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>
-            National Informatics Centre • Forensic Audit Directorate
+            CivicReflex Platform • Forensic Audit Directorate
           </div>
           <h1 style={{ fontFamily: 'var(--font-serif)', color: 'var(--color-primary-navy)', fontSize: '1.5rem', margin: '0.25rem 0' }}>
             Administrative Audit Register (Immutable Record)
@@ -84,24 +115,34 @@ export const AdminAuditLogsPage = () => {
           </p>
         </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={Download}
-          onClick={handleExport}
-        >
-          Export Official Audit Trail (CSV)
-        </Button>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={ShieldCheck}
+            onClick={handleVerifyChain}
+          >
+            Verify Hash Chain
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={Download}
+            onClick={handleExport}
+          >
+            Export Official Audit Trail (CSV)
+          </Button>
+        </div>
       </div>
 
       {exportFeedback && (
         <Alert
-          type="success"
-          title="Export Completed"
+          type={exportFeedback.type || 'success'}
+          title={exportFeedback.title || 'Export Completed'}
           dismissible
           onDismiss={() => setExportFeedback(null)}
         >
-          {exportFeedback}
+          {exportFeedback.message || exportFeedback}
         </Alert>
       )}
 

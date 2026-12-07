@@ -22,9 +22,45 @@ const departmentSchema = new mongoose.Schema(
       trim: true,
       uppercase: true
     },
+    description: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    administrativeScope: {
+      type: String,
+      enum: ['GBA', 'City Corporation', 'CivicReflex Operational'],
+      default: 'CivicReflex Operational'
+    },
+    corporationName: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    parentAuthority: {
+      type: String,
+      trim: true,
+      default: 'Greater Bengaluru Authority'
+    },
+    applicableZones: {
+      type: [String],
+      default: []
+    },
+    officialWebsite: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    // Legacy/display fields preserved for backward compatibility; cleared for unverified demo records
     nodalOfficer: {
       type: String,
-      trim: true
+      trim: true,
+      default: ''
+    },
+    nodalOfficerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'GovernmentOfficer',
+      default: null
     },
     officerCount: {
       type: Number,
@@ -32,11 +68,51 @@ const departmentSchema = new mongoose.Schema(
     },
     budgetAllocated: {
       type: String,
-      trim: true
+      trim: true,
+      default: ''
+    },
+    budgetAllocation: {
+      amount: { type: String, trim: true, default: null },
+      financialYear: { type: String, trim: true, default: null },
+      category: { type: String, trim: true, default: null },
+      sourceTitle: { type: String, trim: true, default: null },
+      sourceUrl: { type: String, trim: true, default: null }
     },
     contactEmail: {
       type: String,
-      trim: true
+      trim: true,
+      default: ''
+    },
+    departmentContact: {
+      email: { type: String, trim: true, default: '' },
+      phone: { type: String, trim: true, default: '' }
+    },
+    verificationStatus: {
+      type: String,
+      enum: ['verified', 'published_unreverified', 'awaiting_verification', 'demo_unverified'],
+      default: 'awaiting_verification'
+    },
+    source: {
+      title: { type: String, trim: true, default: '' },
+      url: { type: String, trim: true, default: '' },
+      asOfDate: { type: String, trim: true, default: '' }
+    },
+    lastVerifiedAt: {
+      type: Date,
+      default: null
+    },
+    isActive: {
+      type: Boolean,
+      default: true
+    },
+    deactivatedAt: {
+      type: Date,
+      default: null
+    },
+    deactivatedReason: {
+      type: String,
+      trim: true,
+      default: ''
     },
     // Flag indicating seeded demo data
     isSeed: {

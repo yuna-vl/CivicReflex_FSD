@@ -17,7 +17,7 @@ export const AdminProfilePage = () => {
 
   const [formData, setFormData] = useState({
     name: user?.name || 'CivicReflex System Administrator',
-    email: user?.email || 'admin@civicreflex.gov.in',
+    email: user?.email || 'admin@civicreflex.org',
     phone: user?.phone || '+91 99000 11223',
     designation: user?.designation || 'Principal System Administrator & Chief Data Custodian',
     department: user?.department || 'Digital Governance & Information Technology Cell',
@@ -70,7 +70,7 @@ export const AdminProfilePage = () => {
             System Administrator Security Profile
           </h1>
           <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem', margin: 0 }}>
-            Root governance identity, National Informatics Centre credentials, administrative authorizations, and access keys.
+            Root governance identity, CivicReflex platform credentials, administrative authorizations, and access keys.
           </p>
         </div>
 
@@ -117,7 +117,7 @@ export const AdminProfilePage = () => {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div className="form-group">
-                  <label className="form-label" htmlFor="adm-email">Official GovNet Email <span className="required">*</span></label>
+                  <label className="form-label" htmlFor="adm-email">Administrator Email <span className="required">*</span></label>
                   <input
                     id="adm-email"
                     type="email"
@@ -194,13 +194,13 @@ export const AdminProfilePage = () => {
           {/* Security Badge Card */}
           <Card>
             <Card.Header variant="navy">
-              <Card.Title icon={Shield}>NIC Digital Security Badge</Card.Title>
+              <Card.Title icon={Shield}>Portal Security Badge</Card.Title>
             </Card.Header>
             <Card.Body>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.8125rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border-light)' }}>
                   <span style={{ color: 'var(--color-text-secondary)' }}>Security Badge Number</span>
-                  <strong style={{ fontFamily: 'monospace', color: '#DC2626' }}>NIC-SYS-ADM-001</strong>
+                  <strong style={{ fontFamily: 'monospace', color: '#DC2626' }}>{user?.userCode || 'CR-SYS-ADM-001'}</strong>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border-light)' }}>
@@ -210,7 +210,7 @@ export const AdminProfilePage = () => {
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '0.5rem', borderBottom: '1px solid var(--color-border-light)' }}>
                   <span style={{ color: 'var(--color-text-secondary)' }}>Access Gateway</span>
-                  <strong style={{ color: 'var(--color-primary-navy)' }}>NIC GovNet Gateway (10.14.0.12)</strong>
+                  <strong style={{ color: 'var(--color-primary-navy)' }}>CivicReflex Secure Gateway</strong>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>

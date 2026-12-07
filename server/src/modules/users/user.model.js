@@ -60,6 +60,11 @@ const userSchema = new mongoose.Schema(
       trim: true
     },
 
+    corporationId: {
+      type: Number,
+      default: null
+    },
+
     phone: {
       type: String,
       trim: true
@@ -104,6 +109,23 @@ const userSchema = new mongoose.Schema(
 
     lockUntil: {
       type: Date
+    },
+
+    preferredLanguage: {
+      type: String,
+      enum: ['en', 'hi'],
+      default: 'en'
+    },
+
+    notificationPreferences: {
+      inApp: { type: Boolean, default: true },
+      email: { type: Boolean, default: true },
+      categories: {
+        ticketUpdates: { type: Boolean, default: true },
+        slaAlerts: { type: Boolean, default: true },
+        moderationUpdates: { type: Boolean, default: true },
+        dailyDigest: { type: Boolean, default: false }
+      }
     },
 
     // Flag indicating seeded demo data

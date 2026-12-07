@@ -7,7 +7,6 @@
  *
  * Queue names                  Description
  * ───────────────────────────  ─────────────────────────────────────────────
- * classification               AI/rules-based classification of a new report
  * duplicate-detection          Find near-duplicate reports in the same ward
  * sla                          Scheduled SLA breach check / reminder
  * notifications                Outbound notifications (email, push, SMS stub)
@@ -41,9 +40,6 @@ const QUEUE_CONFIG = {
 
 // ─── Queue instances ──────────────────────────────────────────────────────────
 
-/** Processes newly submitted reports: assigns category, severity, ward tagging */
-const classificationQueue = new Queue('classification', QUEUE_CONFIG);
-
 /** Checks whether an incoming report duplicates an existing open one */
 const duplicateDetectionQueue = new Queue('duplicate-detection', QUEUE_CONFIG);
 
@@ -62,7 +58,6 @@ const deadLetterQueue = new Queue('dead-letter', {
 });
 
 module.exports = {
-  classificationQueue,
   duplicateDetectionQueue,
   slaQueue,
   notificationsQueue,

@@ -3,12 +3,20 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import Alert from './Alert';
 import Button from './Button';
-import { ShieldAlert, UserCheck, ArrowRight, LogIn } from 'lucide-react';
+import { ShieldAlert, ArrowRight, LogIn } from 'lucide-react';
 
 export const ProtectedRoute = ({ allowedRoles = [], children }) => {
-  const { user, role, isAuthenticated, loginAsDemo } = useAuth();
+  const { user, role, isAuthenticated, authLoading } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+
+  if (authLoading) {
+    return (
+      <div className="portal-container" style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--color-text-secondary)' }}>
+        Verifying authenticated session...
+      </div>
+    );
+  }
 
   // 1. Not Authenticated
   if (!isAuthenticated || !user) {
@@ -42,10 +50,10 @@ export const ProtectedRoute = ({ allowedRoles = [], children }) => {
           </div>
 
           <h2 style={{ fontFamily: 'var(--font-serif)', color: 'var(--color-primary-navy)', margin: '0 0 0.5rem 0' }}>
-            Administrative Authentication Required
+            Authentication Required
           </h2>
           <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.875rem', lineHeight: 1.6, marginBottom: '1.5rem' }}>
-            This portal module requires verified government service credentials. Please sign in with your official account or use a demonstration profile to continue.
+            This portal module requires an authenticated session. Please sign in with your CivicReflex account to continue.
           </p>
 
           <Button
@@ -118,27 +126,21 @@ export const ProtectedRoute = ({ allowedRoles = [], children }) => {
             You are currently signed in as <strong>{user.name}</strong> ({user.designation || user.role}). This section is restricted to <strong>{roleLabels[targetRole] || targetRole}</strong> credentials.
           </Alert>
 
-          <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', lineHeight: 1.6, margin: '1.25rem 0' }}>
-            To evaluate or test this module during this demonstration, you can instantly switch to the authorized <strong>{roleLabels[targetRole]}</strong> demonstration account, or return to your dedicated dashboard.
-          </p>
-
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1.5rem' }}>
             <Button
-              variant="gold"
-              icon={UserCheck}
-              onClick={() => {
-                loginAsDemo(targetRole);
-              }}
-            >
-              Switch to {roleLabels[targetRole]} Demo Account
-            </Button>
-
-            <Button
-              variant="secondary"
+              variant="primary"
               icon={ArrowRight}
               onClick={() => navigate(dashboardMap[role] || '/')}
             >
               Go to My Active Portal
+            </Button>
+
+            <Button
+              variant="secondary"
+              icon={LogIn}
+              onClick={() => navigate(`/login?redirect=${encodeURIComponent(location.pathname)}`)}
+            >
+              Sign In with Another Account
             </Button>
           </div>
         </div>

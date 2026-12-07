@@ -118,8 +118,21 @@ const flagReport = async (req, res, next) => {
   }
 };
 
+const getPublicStats = async (req, res, next) => {
+  try {
+    const stats = await reportsService.getPublicStats();
+    res.status(200).json({
+      success: true,
+      data: stats
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createReport,
+  getPublicStats,
   getReports,
   getReportById,
   verifyReport,

@@ -5,7 +5,6 @@ import { useReports } from '../../hooks/useReports';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
 import Table from '../../components/common/Table';
-import Alert from '../../components/common/Alert';
 import {
   HardHat,
   Clock,
@@ -151,10 +150,6 @@ export const OfficerDashboardPage = () => {
           Open Field Inspection Console
         </Button>
       </div>
-
-      <Alert type="info" title="Demonstration Role Boundary Active">
-        This console displays only grievances specifically allocated to <strong>{officerName} (ID: {officerId})</strong> by the Municipal Authority. Actions executed here update the live central state and become visible to citizens and executive authorities in real time.
-      </Alert>
 
       {/* KPI Cards Strip */}
       <div

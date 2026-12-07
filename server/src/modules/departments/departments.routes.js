@@ -1,6 +1,6 @@
 /**
  * src/modules/departments/departments.routes.js
- * 
+ *
  * Purpose:
  * Express route definitions for the Departments API.
  */
@@ -13,9 +13,6 @@ const requireRole = require('../../middleware/requireRole');
 
 const router = express.Router();
 
-/**
- * Middleware for validating request body against a Zod schema
- */
 const validateBody = (schema) => (req, res, next) => {
   try {
     req.body = schema.parse(req.body);
@@ -25,7 +22,7 @@ const validateBody = (schema) => (req, res, next) => {
   }
 };
 
-// GET all departments sorted by name
+// GET all departments (supports ?q=, ?administrativeScope=, ?verificationStatus=, ?includeInactive=)
 router.get('/', departmentsController.getDepartments);
 
 // GET department by unique code
@@ -35,4 +32,3 @@ router.get('/:code', departmentsController.getDepartmentByCode);
 router.post('/', auth, requireRole('admin'), validateBody(createDepartmentSchema), departmentsController.createDepartment);
 
 module.exports = router;
-

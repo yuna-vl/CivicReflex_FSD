@@ -69,6 +69,7 @@ const updateStatus = async (req, res, next) => {
   try {
     const actor = {
       id: req.user.userCode,
+      userObjectId: req.user._id ? req.user._id.toString() : undefined,
       role: req.user.role,
       name: req.user.name,
       isAuthority: req.user.role === 'authority' || req.user.role === 'admin'
@@ -154,6 +155,7 @@ const confirmTicket = async (req, res, next) => {
   try {
     const actor = {
       id: req.user.userCode,
+      userObjectId: req.user._id ? req.user._id.toString() : undefined,
       role: req.user.role,
       name: req.user.name
     };

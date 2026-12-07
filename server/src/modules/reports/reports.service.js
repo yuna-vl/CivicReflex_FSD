@@ -12,11 +12,16 @@
 const Report = require('./report.model');
 const Ticket = require('../tickets/ticket.model');
 const { nextSequence } = require('../../utils/counter');
-const { calculateExpectedResolutionDate } = require('../../constants/sla');
+const { getEffectiveSlaSettings, computeInitialSlaFields } = require('../sla/sla.service');
 const ApiError = require('../../utils/ApiError');
 const { safeEmit } = require('../../utils/events');
 const { parseBbox } = require('../../utils/bbox');
-const { logAudit } = require('../audit/audit.service');
+const { logAudit, appendAuditInSession, runInAuditTransaction } = require('../audit/audit.service');
+const { detectWardByCoordinates } = require('../wards/wardDetection.service');
+const { invalidateTickerCache } = require('../notices/notices.service');
+const { enqueueOutboxEventInSession, deliverOutboxEventPostCommit } = require('../notifications/outbox.service');
+const producers = require('../../queues/producers');
+const env = require('../../config/env');
 const mongoose = require('mongoose');
 
 /**
@@ -72,11 +77,23 @@ const createReport = async (reportData, idempotencyKey, user) => {
   const reportId = `REP-${currentYear}-${reportSeq}`;
   const ticketNumber = `CR-${currentYear}-${ticketSeq}`;
 
-  // 3. Calculate SLA expected resolution date
-  const expectedResolutionDate = calculateExpectedResolutionDate(reportData.severity || 'Medium', now);
+  // 3. Calculate SLA expected resolution date from active Settings
+  const slaSettings = await getEffectiveSlaSettings();
+  const initialSla = computeInitialSlaFields(reportData.severity || 'Medium', now, slaSettings);
+  const expectedResolutionDate = initialSla.expectedResolutionDate;
 
   // 4. Prepare GeoJSON geometry if both latitude and longitude are supplied
   let geo;
+  let wardMeta = {
+    wardUid: null,
+    wardNumber: 'Unassigned',
+    corporationId: null,
+    corporationName: 'Unassigned',
+    division: null,
+    subdivision: null,
+    wardAssignmentStatus: 'unassigned'
+  };
+
   if (
     typeof reportData.latitude === 'number' &&
     typeof reportData.longitude === 'number'
@@ -85,19 +102,51 @@ const createReport = async (reportData, idempotencyKey, user) => {
       type: 'Point',
       coordinates: [reportData.longitude, reportData.latitude] // GeoJSON: [longitude, latitude]
     };
+    const detected = await detectWardByCoordinates(reportData.latitude, reportData.longitude);
+    wardMeta = {
+      wardUid: detected.wardUid,
+      wardNumber: detected.wardNumber,
+      corporationId: detected.corporationId,
+      corporationName: detected.corporationName,
+      division: detected.division,
+      subdivision: detected.subdivision,
+      wardAssignmentStatus: detected.wardAssignmentStatus
+    };
   }
+
+  // Strip any client-supplied administrative/ward fields; server is authoritative
+  const {
+    wardNumber: _ignoredWardNumber,
+    wardUid: _ignoredWardUid,
+    corporationId: _ignoredCorpId,
+    corporationName: _ignoredCorpName,
+    division: _ignoredDivision,
+    subdivision: _ignoredSubdivision,
+    wardAssignmentStatus: _ignoredAssignStatus,
+    ...safeClientFields
+  } = reportData;
 
   // 5. Initial audit log entry
   const actionsTaken = [
     {
       timestamp: now,
-      action: 'Grievance registered'
+      action:
+        wardMeta.wardAssignmentStatus === 'assigned'
+          ? `Grievance registered (GPS assigned to ${wardMeta.wardUid}, ${wardMeta.corporationName})`
+          : `Grievance registered (Ward assignment: ${wardMeta.wardAssignmentStatus})`
     }
   ];
 
   // 6. Construct report document with strict server-enforced system fields
+  const normalizedMedia = Array.isArray(safeClientFields.media) ? safeClientFields.media : [];
+  const firstImage = normalizedMedia.find((m) => m.type === 'image');
+  const resolvedPhotoUrl = safeClientFields.photoUrl || firstImage?.url || undefined;
+
   const newReport = new Report({
-    ...reportData,
+    ...safeClientFields,
+    ...(resolvedPhotoUrl ? { photoUrl: resolvedPhotoUrl } : {}),
+    ...(normalizedMedia.length > 0 ? { media: normalizedMedia } : {}),
+    ...wardMeta,
     reportId,
     ticketNumber,
     geo,
@@ -112,100 +161,145 @@ const createReport = async (reportData, idempotencyKey, user) => {
     createdBy: user ? user.userCode : undefined
   });
 
-  const savedReport = await newReport.save();
+  const timeline = [
+    {
+      stage: 'Registered',
+      title: 'Grievance Registered',
+      description: 'Ticket automatically created from citizen report',
+      date: now,
+      completed: true,
+      officer: null
+    },
+    {
+      stage: 'Assigned',
+      title: 'Department Assignment',
+      description: 'Pending verification and assignment to field officer',
+      date: null,
+      completed: false,
+      officer: null
+    },
+    {
+      stage: 'Field Inspection',
+      title: 'Site Inspection',
+      description: 'On-site assessment by field engineer',
+      date: null,
+      completed: false,
+      officer: null
+    },
+    {
+      stage: 'Execution',
+      title: 'Work in Progress',
+      description: 'Corrective repair or cleanup operation',
+      date: null,
+      completed: false,
+      officer: null
+    },
+    {
+      stage: 'Verification',
+      title: 'Authority Verification',
+      description: 'Quality and completion check',
+      date: null,
+      completed: false,
+      officer: null
+    },
+    {
+      stage: 'Closure',
+      title: 'Ticket Closure',
+      description: 'Citizen confirmation and final resolution',
+      date: null,
+      completed: false,
+      officer: null
+    }
+  ];
 
-  // 7. Automatically create associated grievance Ticket
-  try {
-    const timeline = [
-      {
-        stage: 'Registered',
-        title: 'Grievance Registered',
-        description: 'Ticket automatically created from citizen report',
-        date: now,
-        completed: true,
-        officer: null
-      },
-      {
-        stage: 'Assigned',
-        title: 'Department Assignment',
-        description: 'Pending verification and assignment to field officer',
-        date: null,
-        completed: false,
-        officer: null
-      },
-      {
-        stage: 'Field Inspection',
-        title: 'Site Inspection',
-        description: 'On-site assessment by field engineer',
-        date: null,
-        completed: false,
-        officer: null
-      },
-      {
-        stage: 'Execution',
-        title: 'Work in Progress',
-        description: 'Corrective repair or cleanup operation',
-        date: null,
-        completed: false,
-        officer: null
-      },
-      {
-        stage: 'Verification',
-        title: 'Authority Verification',
-        description: 'Quality and completion check',
-        date: null,
-        completed: false,
-        officer: null
-      },
-      {
-        stage: 'Closure',
-        title: 'Ticket Closure',
-        description: 'Citizen confirmation and final resolution',
-        date: null,
-        completed: false,
-        officer: null
-      }
-    ];
+  const newTicket = new Ticket({
+    ticketNumber,
+    reportIds: [reportId],
+    source: 'manual',
+    currentStatus: 'Reported',
+    urgencyLevel: reportData.severity || 'Medium',
+    ward: wardMeta.wardNumber,
+    wardUid: wardMeta.wardUid,
+    corporationId: wardMeta.corporationId,
+    corporationName: wardMeta.corporationName,
+    division: wardMeta.division,
+    subdivision: wardMeta.subdivision,
+    wardAssignmentStatus: wardMeta.wardAssignmentStatus,
+    category: reportData.category,
+    issueType: reportData.subcategory || reportData.category || '',
+    subject: reportData.title,
+    address: reportData.location || '',
+    submissionDate: now,
+    expectedResolutionDate,
+    slaWindowStartAt: initialSla.slaWindowStartAt,
+    slaDurationHours: initialSla.slaDurationHours,
+    assignmentDeadlineAt: initialSla.assignmentDeadlineAt,
+    priorityScore: 0,
+    createdBy: user ? user.userCode : undefined,
+    timeline
+  });
 
-    const newTicket = new Ticket({
-      ticketNumber,
-      reportIds: [savedReport.reportId],
-      source: 'manual',
-      currentStatus: 'Reported',
-      urgencyLevel: reportData.severity || 'Medium',
-      ward: reportData.wardNumber,
-      category: reportData.category,
-      issueType: reportData.subcategory || reportData.category || '',
-      subject: reportData.title,
-      address: reportData.location || '',
-      submissionDate: now,
-      expectedResolutionDate,
-      priorityScore: 0,
-      createdBy: user ? user.userCode : undefined,
-      timeline
+  const reporterId = user?._id || user?.id || user?.userCode || null;
+  const outboxKey = reporterId ? `report_submitted:${reportId}` : null;
+
+  const savedReport = await runInAuditTransaction(async (session) => {
+    const persistedReport = await newReport.save({ session });
+    await newTicket.save({ session });
+
+    await appendAuditInSession(session, {
+      action: 'GRIEVANCE_LODGED',
+      relatedRecord: persistedReport.reportId,
+      user: user ? `${user.name} (${user.userCode})` : 'System',
+      role: user ? user.role : 'citizen',
+      description: `Grievance registered: "${persistedReport.title}" (${persistedReport.ticketNumber})`
     });
 
-    await newTicket.save();
-  } catch (ticketError) {
-    // If ticket creation fails, rollback the created report
-    await Report.findByIdAndDelete(savedReport._id);
-    throw ticketError;
-  }
+    if (reporterId && outboxKey) {
+      await enqueueOutboxEventInSession(session, {
+        eventType: 'report_submitted',
+        report: {
+          ...persistedReport.toObject(),
+          reportNumber: persistedReport.reportId,
+          reporterId
+        },
+        ticket: {
+          ticketNumber,
+          reporterId,
+          category: persistedReport.category,
+          ward: persistedReport.wardNumber,
+          isAnonymous: persistedReport.isAnonymous
+        },
+        extra: { eventKeyPrefix: outboxKey },
+        idempotencyKey: outboxKey
+      });
+    }
 
-  // Audit trail logging
-  logAudit({
-    action: 'GRIEVANCE_LODGED',
-    relatedRecord: savedReport.reportId,
-    user: user ? `${user.name} (${user.userCode})` : 'System',
-    role: user ? user.role : 'citizen',
-    description: `Grievance registered: "${savedReport.title}" (${savedReport.ticketNumber})`
+    return persistedReport;
   });
+
+  invalidateTickerCache().catch(() => {});
 
   // Announce report creation event
   safeEmit('report.created', {
     reportId: savedReport.reportId,
     ticketNumber
   });
+
+  if (outboxKey) {
+    try {
+      await deliverOutboxEventPostCommit(outboxKey);
+    } catch (notifErr) {
+      console.error('[reports.service] Non-blocking report_submitted notification failed:', notifErr.message);
+    }
+  }
+
+  if (env.duplicateDetectionEnabled && env.duplicateWorkerEnabled) {
+    try {
+      await producers.enqueueDuplicateCheck(savedReport.reportId);
+    } catch (dupErr) {
+      console.warn('[reports.service] Non-blocking duplicate-check enqueue failed:', dupErr.message);
+    }
+  }
 
   return { report: savedReport, isExisting: false };
 };
@@ -244,10 +338,18 @@ const REPORT_LIST_PROJECTION = {
   subcategory: 1,
   location: 1,
   zone: 1,
+  wardUid: 1,
+  corporationId: 1,
+  corporationName: 1,
+  division: 1,
+  subdivision: 1,
+  wardAssignmentStatus: 1,
+  legacyWard: 1,
   wardNumber: 1,
   landmark: 1,
   geo: 1,
   photoUrl: 1,
+  media: 1,
   status: 1,
   severity: 1,
   upvotes: 1,
@@ -274,6 +376,11 @@ const REPORT_LIST_PROJECTION = {
 const getReports = async (queryParams, isAuthority = false) => {
   const {
     wardNumber,
+    wardUid,
+    corporationId,
+    division,
+    subdivision,
+    wardAssignmentStatus,
     type,
     category,
     status,
@@ -289,14 +396,24 @@ const getReports = async (queryParams, isAuthority = false) => {
   const parsedLimit = parseInt(rawLimit, 10);
   const limit = !isNaN(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 50) : 20;
 
-  // Build base MongoDB query filter
+  // Build base MongoDB query filter (coerce to string to prevent MongoDB operator injection)
   const filter = {};
 
-  if (wardNumber) filter.wardNumber = wardNumber;
-  if (type) filter.type = type;
-  if (category) filter.category = category;
-  if (status) filter.status = status;
-  if (timeOfDay) filter.timeOfDay = timeOfDay;
+  if (typeof wardNumber === 'string' && wardNumber.trim()) filter.wardNumber = wardNumber.trim();
+  if (typeof wardUid === 'string' && wardUid.trim()) filter.wardUid = wardUid.trim();
+  if (typeof corporationId === 'string' && corporationId.trim()) {
+    const cid = Number(corporationId);
+    if (Number.isFinite(cid)) filter.corporationId = cid;
+  }
+  if (typeof division === 'string' && division.trim()) filter.division = division.trim();
+  if (typeof subdivision === 'string' && subdivision.trim()) filter.subdivision = subdivision.trim();
+  if (typeof wardAssignmentStatus === 'string' && wardAssignmentStatus.trim()) {
+    filter.wardAssignmentStatus = wardAssignmentStatus.trim();
+  }
+  if (typeof type === 'string' && type.trim()) filter.type = type.trim();
+  if (typeof category === 'string' && category.trim()) filter.category = category.trim();
+  if (typeof status === 'string' && status.trim()) filter.status = status.trim();
+  if (typeof timeOfDay === 'string' && timeOfDay.trim()) filter.timeOfDay = timeOfDay.trim();
 
   // Geospatial bounding box filter (west,south,east,north)
   if (typeof bbox !== 'undefined') {
@@ -400,30 +517,63 @@ const getReportById = async (reportId, isAuthority = false) => {
 };
 
 /**
- * Marks a report as flagged for moderation
+ * Marks a report as flagged for moderation atomically with audit logging.
+ * Prevents duplicate flagging by the same user and never alters verifiedBy/verifiedCount/status.
  * @param {string} reportId
  * @param {string} reason
  * @param {Object} user
  * @returns {Promise<Object>}
  */
 const flagReport = async (reportId, reason, user) => {
-  const report = await Report.findOne({ reportId });
-  if (!report) {
-    throw new ApiError(404, `Report with ID '${reportId}' not found`);
+  if (!user || !user.userCode) {
+    throw new ApiError(401, 'Authentication is required to flag a report');
   }
 
-  report.isFlagged = true;
-  report.flagReason = reason;
-  report.moderationStatus = 'Pending';
-  report.moderationHistory.push({
-    action: 'flagged',
-    by: `${user.name} (${user.userCode})`,
-    reason,
-    at: new Date()
-  });
+  return runInAuditTransaction(async (session) => {
+    const existing = await Report.findOne({ reportId }).session(session);
+    if (!existing) {
+      throw new ApiError(404, `Report with ID '${reportId}' not found`);
+    }
 
-  await report.save();
-  return report;
+    if (Array.isArray(existing.flaggedBy) && existing.flaggedBy.includes(user.userCode)) {
+      throw new ApiError(409, 'You have already flagged this report for moderation review');
+    }
+
+    const updated = await Report.findOneAndUpdate(
+      { reportId, flaggedBy: { $ne: user.userCode } },
+      {
+        $set: {
+          isFlagged: true,
+          flagReason: reason,
+          moderationStatus: 'Pending'
+        },
+        $push: {
+          flaggedBy: user.userCode,
+          moderationHistory: {
+            action: 'flagged',
+            by: `${user.name} (${user.userCode})`,
+            reason,
+            at: new Date()
+          }
+        }
+      },
+      { new: true, session }
+    );
+
+    if (!updated) {
+      throw new ApiError(409, 'You have already flagged this report for moderation review');
+    }
+
+    await appendAuditInSession(session, {
+      action: 'REPORT_FLAGGED',
+      relatedRecord: updated.reportId,
+      user: `${user.name} (${user.userCode})`,
+      role: user.role,
+      description: `Report ${updated.reportId} flagged for moderation review: ${reason}`
+    });
+
+    return updated;
+  });
 };
 
 /**
@@ -435,24 +585,59 @@ const flagReport = async (reportId, reason, user) => {
  * @returns {Promise<Object>} - Updated report document
  */
 const verifyReport = async (reportId, userId) => {
-  // 1. Atomic update: only updates if report exists AND verifiedBy does not contain userId
-  const updatedReport = await Report.findOneAndUpdate(
-    {
-      reportId,
-      verifiedBy: { $ne: userId }
-    },
-    {
-      $push: {
-        verifiedBy: userId,
-        actionsTaken: {
-          timestamp: new Date(),
-          action: 'Verified by a citizen'
+  // 1. Atomic update + transactional outbox inside MongoDB session
+  let updatedReport = null;
+  let verifyOutboxKey = null;
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      updatedReport = await Report.findOneAndUpdate(
+        {
+          reportId,
+          verifiedBy: { $ne: userId }
+        },
+        {
+          $push: {
+            verifiedBy: userId,
+            actionsTaken: {
+              timestamp: new Date(),
+              action: 'Verified by a citizen'
+            }
+          },
+          $inc: { verifiedCount: 1 }
+        },
+        { new: true, session }
+      );
+
+      if (updatedReport) {
+        const reporterId = updatedReport.reporterId || updatedReport.createdBy || null;
+        if (reporterId) {
+          verifyOutboxKey = `report_verified:${updatedReport.reportId}:${updatedReport.verifiedCount}`;
+          await enqueueOutboxEventInSession(session, {
+            eventType: 'report_verified',
+            report: {
+              ...updatedReport.toObject(),
+              reportNumber: updatedReport.reportId,
+              reporterId
+            },
+            ticket: updatedReport.ticketNumber
+              ? {
+                  ticketNumber: updatedReport.ticketNumber,
+                  reporterId,
+                  category: updatedReport.category,
+                  ward: updatedReport.wardNumber,
+                  isAnonymous: updatedReport.isAnonymous
+                }
+              : null,
+            extra: { eventKeyPrefix: verifyOutboxKey },
+            idempotencyKey: verifyOutboxKey
+          });
         }
-      },
-      $inc: { verifiedCount: 1 }
-    },
-    { new: true }
-  );
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
 
   if (updatedReport) {
     safeEmit('report.verified', {
@@ -460,6 +645,13 @@ const verifyReport = async (reportId, userId) => {
       userId,
       verifiedCount: updatedReport.verifiedCount
     });
+    if (verifyOutboxKey) {
+      try {
+        await deliverOutboxEventPostCommit(verifyOutboxKey);
+      } catch (notifErr) {
+        console.error('[reports.service] Non-blocking report_verified notification failed:', notifErr.message);
+      }
+    }
     return updatedReport;
   }
 
@@ -472,8 +664,74 @@ const verifyReport = async (reportId, userId) => {
   throw new ApiError(409, 'You have already verified this report');
 };
 
+const getPublicStats = async () => {
+  const baseFilter = {
+    isSeed: { $ne: true },
+    canonicalReportId: null,
+    status: { $nin: ['Rejected by Moderation', 'Duplicate'] }
+  };
+
+  const [totalReports, resolvedReports, blindSpotReports, avgAgg] = await Promise.all([
+    Report.countDocuments(baseFilter),
+    Report.countDocuments({
+      ...baseFilter,
+      status: { $in: ['Resolved', 'Citizen-Confirmed'] }
+    }),
+    Report.countDocuments({
+      ...baseFilter,
+      $or: [
+        { type: 'experience' },
+        { category: { $in: ['Streetlight Issues', 'Streetlights', 'Footpath and Accessibility', 'Footpath & Accessibility', 'Public Safety'] } }
+      ]
+    }),
+    Ticket.aggregate([
+      {
+        $match: {
+          currentStatus: { $in: ['Resolved', 'Citizen-Confirmed'] },
+          resolvedAt: { $ne: null },
+          submissionDate: { $ne: null }
+        }
+      },
+      {
+        $project: {
+          hours: {
+            $divide: [{ $subtract: ['$resolvedAt', '$submissionDate'] }, 3600000]
+          }
+        }
+      },
+      { $group: { _id: null, avgHours: { $avg: '$hours' } } }
+    ])
+  ]);
+
+  let slaTargets = null;
+  try {
+    slaTargets = await getEffectiveSlaSettings();
+  } catch {
+    slaTargets = null;
+  }
+
+  const pendingReports = Math.max(0, totalReports - resolvedReports);
+  const resolutionRate = totalReports > 0
+    ? Number(((resolvedReports / totalReports) * 100).toFixed(1))
+    : null;
+  const avgResolutionHours = avgAgg[0] && typeof avgAgg[0].avgHours === 'number'
+    ? Math.round(avgAgg[0].avgHours * 10) / 10
+    : null;
+
+  return {
+    totalReports,
+    resolvedReports,
+    pendingReports,
+    blindSpotReports,
+    resolutionRate,
+    avgResolutionHours,
+    slaTargets
+  };
+};
+
 module.exports = {
   createReport,
+  getPublicStats,
   getReports,
   getReportById,
   verifyReport,

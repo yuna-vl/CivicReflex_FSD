@@ -7,6 +7,9 @@ import Badge from '../../components/common/Badge';
 import { SpeakButton } from '../../components/common/SpeakButton';
 import Alert from '../../components/common/Alert';
 import LiveDataNotice from '../../components/common/LiveDataNotice';
+import SlaStatusCard from '../../components/common/SlaStatusCard';
+import { formatLocalDateTime } from '../../lib/slaPresentation';
+import { flagReportConcern } from '../../lib/phase4Api';
 import { useReports } from '../../hooks/useReports';
 import { useAuth } from '../../hooks/useAuth';
 import {
@@ -21,7 +24,8 @@ import {
   RefreshCw,
   Maximize2,
   X,
-  Lock
+  Lock,
+  Flag
 } from 'lucide-react';
 
 function EvidencePhotoCard({ label, badgeText, badgeBg, badgeColor, src, emptyTitle, emptySubtitle, onEnlarge }) {
@@ -183,6 +187,13 @@ export const TrackComplaintPage = () => {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
+  const [flagOpen, setFlagOpen] = useState(false);
+  const [flagCategory, setFlagCategory] = useState('Spam or Fake Report');
+  const [flagDetails, setFlagDetails] = useState('');
+  const [flagBusy, setFlagBusy] = useState(false);
+  const [flagError, setFlagError] = useState('');
+  const [flagSuccess, setFlagSuccess] = useState('');
+  const [flaggedReportIds, setFlaggedReportIds] = useState(() => new Set());
   const [lightbox, setLightbox] = useState(null);
 
   // Sync active ticket when URL parameter changes during render
@@ -370,6 +381,42 @@ export const TrackComplaintPage = () => {
     }
   };
 
+  const targetFlagReportId = linkedReport?.reportId || linkedReport?.id || currentTicket?.reportIds?.[0] || '';
+  const hasFlaggedCurrent = Boolean(targetFlagReportId && flaggedReportIds.has(targetFlagReportId));
+
+  const handleFlagSubmit = async (e) => {
+    e.preventDefault();
+    if (!targetFlagReportId || flagBusy || hasFlaggedCurrent) return;
+    const reasonText = flagDetails.trim()
+      ? `${flagCategory}: ${flagDetails.trim()}`
+      : flagCategory;
+
+    if (reasonText.length < 3) {
+      setFlagError('Please select or enter a valid reason for flagging this report.');
+      return;
+    }
+
+    setFlagBusy(true);
+    setFlagError('');
+    setFlagSuccess('');
+    try {
+      if (!isMockMode) {
+        await flagReportConcern(targetFlagReportId, reasonText);
+      }
+      setFlaggedReportIds((prev) => new Set(prev).add(targetFlagReportId));
+      setFlagSuccess('Report flagged for administrative moderation review.');
+      setFlagOpen(false);
+      setFlagDetails('');
+    } catch (err) {
+      if (err?.status === 409) {
+        setFlaggedReportIds((prev) => new Set(prev).add(targetFlagReportId));
+      }
+      setFlagError(err?.message || 'Unable to flag report.');
+    } finally {
+      setFlagBusy(false);
+    }
+  };
+
   const handleConfirmResolution = async () => {
     if (!currentTicket || actionBusy) return;
     setActionBusy(true);
@@ -418,8 +465,6 @@ export const TrackComplaintPage = () => {
       setActionBusy(false);
     }
   };
-
-  const quickTickets = isMockMode ? userReports : (userReports.length > 0 ? userReports : reports.slice(0, 5));
 
   return (
     <div>
@@ -479,41 +524,6 @@ export const TrackComplaintPage = () => {
               {fetchLoading ? 'Searching...' : 'Search Audit Log'}
             </Button>
           </form>
-
-          {quickTickets.length > 0 && (
-            <div style={{ marginTop: '0.75rem', fontSize: '0.8125rem', color: 'var(--color-text-muted)' }}>
-              <strong>Quick Select Grievance: </strong>
-              {quickTickets.map((r, index) => (
-                <React.Fragment key={r.ticketNumber || r.id}>
-                  {index > 0 && <span> • </span>}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = r.ticketNumber || r.id;
-                      setInputDirty(false);
-                      setInputTicket(target);
-                      setActiveTicketId(target);
-                      setErrorMsg('');
-                      setActionError('');
-                      setActionSuccess('');
-                      setSearchParams({ ticket: target });
-                    }}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--color-gov-blue)',
-                      textDecoration: 'underline',
-                      cursor: 'pointer',
-                      fontWeight: 700,
-                      padding: 0
-                    }}
-                  >
-                    {r.ticketNumber} ({r.subcategory || r.category}{r.isUserSubmitted ? ' - Just Filed' : ''})
-                  </button>
-                </React.Fragment>
-              ))}
-            </div>
-          )}
 
           {errorMsg && (
             <div style={{ marginTop: '1rem' }}>
@@ -624,10 +634,12 @@ export const TrackComplaintPage = () => {
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Statutory Resolution SLA Target:</div>
                   <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--color-success-green)', marginTop: '2px' }}>
-                    {currentTicket.expectedResolutionDate}
+                    {formatLocalDateTime(currentTicket.expectedResolutionDate)}
                   </div>
                 </div>
               </div>
+
+              <SlaStatusCard ticket={currentTicket} />
 
               {(currentTicket.description || linkedReport?.description) && (
                 <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', backgroundColor: '#FAFBFD', border: '1px solid var(--color-border-light)', padding: '0.75rem 1rem', borderRadius: '2px', margin: '0 0 1rem 0', lineHeight: 1.5 }}>
@@ -668,7 +680,7 @@ export const TrackComplaintPage = () => {
                     {currentTicket.assignedAuthority?.department || 'Unassigned'}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--color-gov-blue)' }}>
-                    {currentTicket.assignedAuthority?.contact || 'nodal-desk@civicreflex.gov.in'}
+                    {currentTicket.assignedAuthority?.contact || 'nodal-desk@civicreflex.org'}
                   </div>
                 </div>
 
@@ -1028,24 +1040,109 @@ export const TrackComplaintPage = () => {
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
                     {isCitizenActor ? (
-                      <Button
-                        variant={isVoted ? 'success' : 'gold'}
-                        icon={isVoted ? CheckCircle2 : ThumbsUp}
-                        onClick={handleVerificationVote}
-                        disabled={isVoted || actionBusy}
-                      >
-                        {isVoted ? 'Endorsed by You' : actionBusy ? 'Endorsing...' : 'Endorse Issue (+1)'}
-                      </Button>
+                      <>
+                        <Button
+                          variant={isVoted ? 'success' : 'gold'}
+                          icon={isVoted ? CheckCircle2 : ThumbsUp}
+                          onClick={handleVerificationVote}
+                          disabled={isVoted || actionBusy}
+                        >
+                          {isVoted ? 'Endorsed by You' : actionBusy ? 'Endorsing...' : 'Endorse Issue (+1)'}
+                        </Button>
+                        {targetFlagReportId && (
+                          <Button
+                            variant="secondary"
+                            icon={Flag}
+                            onClick={() => {
+                              setFlagOpen((prev) => !prev);
+                              setFlagError('');
+                            }}
+                            disabled={hasFlaggedCurrent || flagBusy}
+                          >
+                            {hasFlaggedCurrent ? 'Flagged for Review' : 'Flag / Report Concern'}
+                          </Button>
+                        )}
+                      </>
                     ) : (
                       <Button
                         variant="secondary"
                         icon={Lock}
                         onClick={() => navigate(`/login?redirect=${encodeURIComponent(`/track?ticket=${currentTicket.ticketNumber}`)}`)}
                       >
-                        Sign In as Citizen to Endorse
+                        Sign In as Citizen to Endorse or Flag
                       </Button>
                     )}
                   </div>
+
+                  {flagSuccess && (
+                    <Alert type="success" title="Concern Flagged">
+                      {flagSuccess}
+                    </Alert>
+                  )}
+                  {flagError && (
+                    <Alert type="error" title="Flag Submission Error">
+                      {flagError}
+                    </Alert>
+                  )}
+                  {flagOpen && !hasFlaggedCurrent && (
+                    <form
+                      onSubmit={handleFlagSubmit}
+                      style={{
+                        marginTop: '0.75rem',
+                        padding: '1rem',
+                        backgroundColor: '#FFFBEB',
+                        border: '1px solid #F59E0B',
+                        borderRadius: '4px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '0.75rem',
+                        width: '100%'
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, color: '#92400E', fontSize: '0.9rem' }}>
+                        Flag Report for Moderation Review
+                      </div>
+                      <div>
+                        <label htmlFor="flag-reason-select" className="form-label" style={{ fontSize: '0.8rem' }}>
+                          Reason Category
+                        </label>
+                        <select
+                          id="flag-reason-select"
+                          className="form-control"
+                          value={flagCategory}
+                          onChange={(e) => setFlagCategory(e.target.value)}
+                        >
+                          <option value="Spam or Fake Report">Spam or Fake Report</option>
+                          <option value="Duplicate Submission">Duplicate Submission</option>
+                          <option value="Inappropriate or Offensive Content">Inappropriate or Offensive Content</option>
+                          <option value="Incorrect Location or Category">Incorrect Location or Category</option>
+                          <option value="Other Concern">Other Concern</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="flag-details-input" className="form-label" style={{ fontSize: '0.8rem' }}>
+                          Additional Details (Optional)
+                        </label>
+                        <textarea
+                          id="flag-details-input"
+                          className="form-control"
+                          rows={2}
+                          maxLength={500}
+                          value={flagDetails}
+                          onChange={(e) => setFlagDetails(e.target.value)}
+                          placeholder="Provide brief context for moderators..."
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: '0.5rem' }}>
+                        <Button type="submit" variant="primary" size="sm" disabled={flagBusy}>
+                          {flagBusy ? 'Submitting Flag...' : 'Submit Flag'}
+                        </Button>
+                        <Button type="button" variant="secondary" size="sm" onClick={() => setFlagOpen(false)} disabled={flagBusy}>
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               )}
             </div>

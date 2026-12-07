@@ -10,7 +10,10 @@
     "worker:dev": "nodemon worker.js",
     "seed": "node src/seed/seed.js",
     "test": "jest",
-    "create-admin": "node src/scripts/createAdmin.js"
+    "create-admin": "node src/scripts/createAdmin.js",
+    "import:gba-wards": "node src/scripts/importGbaWards.js",
+    "import:directorate": "node src/scripts/importDirectorate.js",
+    "migrate:legacy-wards": "node src/scripts/migrateLegacyWards.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

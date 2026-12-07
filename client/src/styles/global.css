@@ -245,12 +245,97 @@ html.high-contrast .form-control {
   background-color: #000000;
   color: #FFFFFF;
 }
+/* Functional Simple Mode (GIGW / Accessibility simplification) */
+html.simple-mode {
+  font-size: 18px;
+}
+
 .simple-mode *,
 .simple-mode *::before,
 .simple-mode *::after {
   animation: none !important;
   transition: none !important;
   box-shadow: none !important;
+}
+
+.simple-mode body {
+  line-height: 1.65;
+  background-color: #FFFFFF;
+  color: #0F172A;
+}
+
+.simple-mode .simple-mode-hide {
+  display: none !important;
+}
+
+.simple-mode .portal-container {
+  max-width: 940px;
+}
+
+.simple-mode h1,
+.simple-mode h2,
+.simple-mode h3 {
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+}
+
+.simple-mode p,
+.simple-mode li,
+.simple-mode label {
+  line-height: 1.65;
+}
+
+.simple-mode .card,
+.simple-mode .portal-card {
+  border: 2px solid #94A3B8 !important;
+  padding: 1.5rem !important;
+  background-color: #FFFFFF !important;
+}
+
+.simple-mode .grid-2,
+.simple-mode .grid-3,
+.simple-mode .grid-4 {
+  grid-template-columns: 1fr !important;
+  gap: 1.25rem !important;
+}
+
+.simple-mode .btn,
+.simple-mode button,
+.simple-mode a.btn {
+  min-height: 44px;
+  padding: 0.6rem 1.1rem;
+  font-weight: 700;
+}
+
+.simple-mode .top-utility-bar button {
+  min-height: 30px;
+  padding: 2px 8px;
+}
+
+.simple-mode .form-control,
+.simple-mode input:not([type='checkbox']):not([type='radio']),
+.simple-mode select,
+.simple-mode textarea {
+  min-height: 44px;
+  font-size: 1rem;
+  border: 2px solid #475569;
+  padding: 0.55rem 0.75rem;
+}
+
+.simple-mode :focus-visible {
+  outline: 3px solid #003366;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 /* Visible keyboard focus (WCAG 2.4.7 / 1.4.11) */
 :focus-visible {

@@ -14,11 +14,12 @@ import {
   Menu,
   X,
   Shield,
-  Building2
+  Building2,
+  GitMerge
 } from 'lucide-react';
 
 export const AuthorityLayout = () => {
-  const { user, logout, loginAsDemo } = useAuth();
+  const { user, logout } = useAuth();
   const { reports, blindSpotClusters } = useReports();
   const navigate = useNavigate();
   const location = useLocation();
@@ -41,8 +42,8 @@ export const AuthorityLayout = () => {
     (c) => c.approvalStatus === 'Awaiting Authority Review'
   ).length;
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -72,6 +73,12 @@ export const AuthorityLayout = () => {
       icon: EyeOff,
       badge: awaitingReviewClustersCount > 0 ? awaitingReviewClustersCount : null,
       badgeVariant: 'gold'
+    },
+    {
+      to: '/authority/duplicates',
+      label: 'Duplicate Review & Merge',
+      icon: GitMerge,
+      badge: null
     },
     {
       to: '/authority/analytics',
@@ -159,16 +166,12 @@ export const AuthorityLayout = () => {
             </div>
           </div>
 
-          {/* Right Authority Identity & Quick Switch */}
+          {/* Right Authority Identity */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            {/* Direct Switch to Citizen or Officer for Professor / Evaluator */}
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
-                onClick={() => {
-                  loginAsDemo('FIELD_OFFICER');
-                  navigate('/officer/dashboard');
-                }}
+                onClick={() => navigate('/')}
                 style={{
                   backgroundColor: '#1E293B',
                   border: '1px solid #334155',
@@ -178,26 +181,7 @@ export const AuthorityLayout = () => {
                   borderRadius: '2px',
                   cursor: 'pointer'
                 }}
-                title="Switch session to Field Officer demonstration console"
-              >
-                Switch to Field Officer →
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  loginAsDemo('CITIZEN');
-                  navigate('/dashboard');
-                }}
-                style={{
-                  backgroundColor: '#1E293B',
-                  border: '1px solid #334155',
-                  color: '#CBD5E1',
-                  fontSize: '0.75rem',
-                  padding: '4px 8px',
-                  borderRadius: '2px',
-                  cursor: 'pointer'
-                }}
-                title="Switch session to Citizen portal"
+                title="Return to Public Civic Portal"
               >
                 Public Portal →
               </button>

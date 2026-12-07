@@ -31,7 +31,7 @@ const AUDIT_CATEGORY_MAP = {
 
 export const BlindSpotsPage = () => {
   const { user } = useAuth();
-  const { reports, blindSpotClusters, submitReport, verifyTicket, isMockMode, isLoading, apiError, refreshData } = useReports();
+  const { reports, blindSpotClusters, wardsList, submitReport, verifyTicket, isMockMode, isLoading, apiError, refreshData } = useReports();
 
   const [viewMode, setViewMode] = useState('night'); // 'day' | 'night'
   const [auditCategory, setAuditCategory] = useState('lighting');
@@ -82,7 +82,7 @@ export const BlindSpotsPage = () => {
       {
         id: 'CLUSTER-BLIND-03',
         title: 'Old Canal Road Pedestrian Walkway',
-        ward: 'Ward 14 (South Zone)',
+        ward: 'Bengaluru South City Corporation',
         type: 'Missing Footpath Link & Blind Turn',
         dayRating: 'Mixed vehicular / pedestrian conflict',
         nightRating: 'Poorly Lit Curve with no sidewalk barrier',
@@ -183,12 +183,7 @@ export const BlindSpotsPage = () => {
       <Breadcrumbs items={[{ label: 'Citizen Services', to: '/services' }, { label: 'Blind Spots Initiative' }]} />
 
       <div className="portal-container" style={{ paddingTop: '2rem' }}>
-        {/* Scope Notice */}
-        <Alert type="info" title="Module B: Blind Spots – Urban Pedestrian Safety Audit">
-          Focuses on invisible civic hazards: unlit night stretches, missing sidewalks, and wheelchair inaccessible infrastructure. Multi-report clusters automatically trigger safety escalations.
-        </Alert>
-
-        <div style={{ marginTop: '1.25rem' }}>
+        <div>
           <LiveDataNotice
             isMockMode={isMockMode}
             isLoading={isLoading}
@@ -388,18 +383,20 @@ export const BlindSpotsPage = () => {
 
                 <div className="grid-2" style={{ gap: '0.75rem' }}>
                   <div className="form-group">
-                    <label className="form-label">Ward <span className="required">*</span></label>
+                    <label className="form-label">GBA Ward <span className="required">*</span></label>
                     <select
                       className="form-control"
                       value={ward}
                       onChange={(e) => setWard(e.target.value)}
                       required
                     >
-                      <option value="Ward 22 (North Zone)">Ward 22 (North Zone)</option>
-                      <option value="Ward 14 (South Zone)">Ward 14 (South Zone)</option>
-                      <option value="Ward 08 (Central Zone)">Ward 08 (Central Zone)</option>
-                      <option value="Ward 03 (Central Zone)">Ward 03 (Central Zone)</option>
-                      <option value="Ward 11 (West Zone)">Ward 11 (West Zone)</option>
+                      <option value="">Select GBA Ward (or Unassigned)</option>
+                      <option value="Unassigned">Unassigned</option>
+                      {(wardsList || []).map((w) => (
+                        <option key={w.wardUid || w.wardNumber} value={w.wardUid || w.wardNumber}>
+                          #{w.wardNo ?? w.wardNumber} {w.wardName} ({w.corporationName})
+                        </option>
+                      ))}
                     </select>
                   </div>
 

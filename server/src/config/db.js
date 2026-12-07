@@ -12,9 +12,10 @@ const { mongoUri } = require('./env');
 
 /**
  * Connect to MongoDB database
+ * @param {import('mongoose').ConnectOptions} [options={}]
  * @returns {Promise<void>}
  */
-const connectDB = async () => {
+const connectDB = async (options = {}) => {
   // If connection is already open, reuse existing active connection
   if (mongoose.connection.readyState === 1) {
     return;
@@ -29,7 +30,7 @@ const connectDB = async () => {
 
   try {
     // Attempt connecting to MongoDB using Mongoose
-    const conn = await mongoose.connect(mongoUri);
+    const conn = await mongoose.connect(mongoUri, options);
     console.log(`[Database] MongoDB Connected successfully: ${conn.connection.host}`);
   } catch (error) {
     console.error(`[Database Error] Failed to connect to MongoDB: ${error.message}`);

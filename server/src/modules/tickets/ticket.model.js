@@ -128,8 +128,46 @@ const ticketSchema = new mongoose.Schema(
     },
     ward: {
       type: String,
-      required: [true, 'Ward is required'],
+      default: 'Unassigned',
       trim: true
+    },
+    wardUid: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    corporationId: {
+      type: Number,
+      default: null
+    },
+    corporationName: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    division: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    subdivision: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    wardAssignmentStatus: {
+      type: String,
+      enum: ['assigned', 'unassigned', 'ambiguous', 'legacy'],
+      default: 'assigned'
+    },
+    legacyWard: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    migratedAt: {
+      type: Date,
+      default: null
     },
     category: {
       type: String,
@@ -157,6 +195,79 @@ const ticketSchema = new mongoose.Schema(
     },
     expectedResolutionDate: {
       type: Date
+    },
+    slaWindowStartAt: {
+      type: Date,
+      default: null
+    },
+    slaDurationHours: {
+      type: Number,
+      default: null
+    },
+    slaPausedAt: {
+      type: Date,
+      default: null
+    },
+    slaTotalPausedMs: {
+      type: Number,
+      default: 0
+    },
+    slaWarnedAt: {
+      type: Date,
+      default: null
+    },
+    slaBreachedAt: {
+      type: Date,
+      default: null
+    },
+    slaMetAt: {
+      type: Date,
+      default: null
+    },
+    resolvedAt: {
+      type: Date,
+      default: null
+    },
+    escalationLevel: {
+      type: Number,
+      enum: [0, 1, 2],
+      default: null
+    },
+    assignmentDeadlineAt: {
+      type: Date,
+      default: null
+    },
+    assignmentEscalatedAt: {
+      type: Date,
+      default: null
+    },
+    reopenCount: {
+      type: Number,
+      default: 0
+    },
+    preExistingOverdue: {
+      type: Boolean,
+      default: false
+    },
+    slaHistory: {
+      type: [
+        new mongoose.Schema(
+          {
+            cycle: { type: Number, required: true },
+            urgencyLevel: { type: String },
+            windowStartAt: { type: Date },
+            deadlineAt: { type: Date },
+            warnedAt: { type: Date, default: null },
+            breachedAt: { type: Date, default: null },
+            escalationLevel: { type: Number, default: null },
+            resolvedAt: { type: Date, default: null },
+            reopenedAt: { type: Date, default: null },
+            reason: { type: String, trim: true }
+          },
+          { _id: false }
+        )
+      ],
+      default: []
     },
 
     // Departmental assignment
@@ -198,6 +309,26 @@ const ticketSchema = new mongoose.Schema(
     isSeed: {
       type: Boolean,
       default: false
+    },
+
+    // Phase 3: Authority-controlled duplicate/merge metadata
+    canonicalTicketNumber: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    mergedTicketNumbers: {
+      type: [String],
+      default: []
+    },
+    mergedAt: {
+      type: Date,
+      default: null
+    },
+    mergedBy: {
+      type: String,
+      trim: true,
+      default: null
     }
   },
   {
@@ -207,7 +338,13 @@ const ticketSchema = new mongoose.Schema(
 
 // Indexes
 ticketSchema.index({ currentStatus: 1, ward: 1, submissionDate: -1, _id: -1 });
+ticketSchema.index({ currentStatus: 1, updatedAt: -1 });
 ticketSchema.index({ submissionDate: -1, _id: -1 });
+ticketSchema.index({ currentStatus: 1, expectedResolutionDate: 1 });
+ticketSchema.index({ escalationLevel: 1, slaBreachedAt: 1 });
+ticketSchema.index({ assignedOfficerId: 1, assignmentDeadlineAt: 1 });
+ticketSchema.index({ 'assignedAuthority.department': 1, currentStatus: 1, submissionDate: -1 });
+ticketSchema.index({ canonicalTicketNumber: 1 });
 
 // Clean JSON serialization
 ticketSchema.set('toJSON', {

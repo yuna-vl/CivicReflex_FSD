@@ -86,6 +86,8 @@ export const OfficerAssignedWorkPage = () => {
           <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
             <MapPin size={11} style={{ display: 'inline', marginRight: '3px' }} />
             {row.wardNumber || row.location}
+            {row.corporationName ? ` • ${row.corporationName}` : ''}
+            {row.division ? ` (${row.division})` : ''}
           </div>
         </div>
       )

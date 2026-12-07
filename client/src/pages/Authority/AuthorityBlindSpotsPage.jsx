@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useReports } from '../../hooks/useReports';
 import { useAuth } from '../../hooks/useAuth';
+import { fetchAuthorityBlindSpots } from '../../lib/phase4Api';
 import Button from '../../components/common/Button';
 import Alert from '../../components/common/Alert';
 import {
@@ -16,8 +17,44 @@ import {
 
 export const AuthorityBlindSpotsPage = () => {
   const navigate = useNavigate();
-  const { blindSpotClusters, approveAndEscalateCluster } = useReports();
+  const { blindSpotClusters: mockClusters, approveAndEscalateCluster, isMockMode } = useReports();
   const { user } = useAuth();
+
+  const [liveClusters, setLiveClusters] = useState([]);
+  const [loading, setLoading] = useState(!isMockMode);
+  const [loadError, setLoadError] = useState('');
+  const [range, setRange] = useState('30d');
+  const [minCount, setMinCount] = useState(2);
+
+  const loadLiveClusters = useCallback(async () => {
+    if (isMockMode) return;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const res = await fetchAuthorityBlindSpots({ range, minCount, limit: 50 });
+      const items = Array.isArray(res?.data) ? res.data : [];
+      setLiveClusters(
+        items.map((c) => ({
+          ...c,
+          title: `${c.category} Cluster (${c.reportCount} reports)`,
+          approvalStatus: `${c.distinctReporterCount} Distinct Reporter(s)`,
+          distinctReporters: c.distinctReporterCount,
+          categoryTag: c.category
+        }))
+      );
+    } catch (err) {
+      setLiveClusters([]);
+      setLoadError(err?.message || 'Unable to load blind-spot clusters.');
+    } finally {
+      setLoading(false);
+    }
+  }, [isMockMode, range, minCount]);
+
+  useEffect(() => {
+    loadLiveClusters();
+  }, [loadLiveClusters]);
+
+  const blindSpotClusters = isMockMode ? mockClusters : liveClusters;
 
   const [selectedCluster, setSelectedCluster] = useState(null);
   const [adminRemarks, setAdminRemarks] = useState(
@@ -81,12 +118,42 @@ export const AuthorityBlindSpotsPage = () => {
         </div>
       </div>
 
-      {/* Simulated Rule-Based Escalation Banner */}
-      <div style={{ marginBottom: '2rem' }}>
-        <Alert type="info" title="Algorithmic Auto-Escalation Engine Active (Frontend Simulation)">
-          CivicReflex continuously clusters independent citizen experience reports within a 250-meter radius. When <strong>&ge; 4 distinct verified citizens</strong> report a recurring safety hazard (e.g. unlit corridor, missing curb ramp), the cluster automatically qualifies for municipal work order sanctioning.
+      {/* Live Aggregation Banner & Filters */}
+      <div style={{ marginBottom: '1.5rem' }}>
+        <Alert
+          type="info"
+          title={isMockMode ? 'Algorithmic Auto-Escalation Engine Active (Simulation Mode)' : 'Live Geospatial Blind-Spot Cluster Aggregation'}
+        >
+          {isMockMode
+            ? 'CivicReflex clusters citizen experience reports within a 250-meter radius in simulation mode.'
+            : 'Clusters are computed directly from verified MongoDB geo-located safety and accessibility reports within your authorized jurisdiction.'}
         </Alert>
       </div>
+
+      {!isMockMode && (
+        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1.5rem' }}>
+          <label style={{ fontSize: '0.8125rem', fontWeight: 600 }}>
+            Window:{' '}
+            <select className="form-control" value={range} onChange={(e) => setRange(e.target.value)} style={{ display: 'inline-block', width: 'auto', marginLeft: '0.35rem' }}>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+              <option value="90d">Last 90 Days</option>
+              <option value="all">All Time</option>
+            </select>
+          </label>
+          <label style={{ fontSize: '0.8125rem', fontWeight: 600 }}>
+            Min Reports:{' '}
+            <select className="form-control" value={minCount} onChange={(e) => setMinCount(Number(e.target.value))} style={{ display: 'inline-block', width: 'auto', marginLeft: '0.35rem' }}>
+              <option value={2}>2+ Reports</option>
+              <option value={3}>3+ Reports</option>
+              <option value={4}>4+ Reports</option>
+            </select>
+          </label>
+          <Button variant="secondary" size="sm" onClick={loadLiveClusters} disabled={loading}>
+            {loading ? 'Refreshing...' : 'Refresh'}
+          </Button>
+        </div>
+      )}
 
       {/* Auto-Escalation Review Cards */}
       <div style={{ marginBottom: '2.5rem' }}>
@@ -94,7 +161,7 @@ export const AuthorityBlindSpotsPage = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Sparkles size={18} color="var(--color-gold)" />
             <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.25rem', color: 'var(--color-primary-navy)', margin: 0 }}>
-              Algorithmic Cluster Queue Requiring Executive Sanction
+              {isMockMode ? 'Algorithmic Cluster Queue Requiring Executive Sanction' : 'Active Geospatial Blind-Spot Clusters'}
             </h3>
           </div>
           <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
@@ -102,9 +169,20 @@ export const AuthorityBlindSpotsPage = () => {
           </span>
         </div>
 
-        {blindSpotClusters.length === 0 ? (
+        {loading ? (
           <div style={{ backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)', borderRadius: '2px', padding: '1.5rem', color: 'var(--color-text-secondary)', fontSize: '0.875rem' }}>
-            No algorithmic blind-spot cluster escalations queued in live mode. Citizens can tag blind spots and endorse hazards on the public Blind Spots Map.
+            Loading geospatial blind-spot clusters...
+          </div>
+        ) : loadError ? (
+          <Alert type="error" title="Unable to Load Blind-Spot Clusters">
+            {loadError}{' '}
+            <Button variant="secondary" size="sm" onClick={loadLiveClusters} style={{ marginLeft: '0.5rem' }}>
+              Retry
+            </Button>
+          </Alert>
+        ) : blindSpotClusters.length === 0 ? (
+          <div style={{ backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)', borderRadius: '2px', padding: '1.5rem', color: 'var(--color-text-secondary)', fontSize: '0.875rem' }}>
+            No blind-spot clusters matched the selected filters in your jurisdiction.
           </div>
         ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem' }}>

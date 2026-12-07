@@ -8,7 +8,7 @@
 
 const express = require('express');
 const reportsController = require('./reports.controller');
-const { createReportSchema } = require('./reports.validation');
+const { createReportSchema, flagReportSchema } = require('./reports.validation');
 const auth = require('../../middleware/auth');
 const optionalAuth = require('../../middleware/optionalAuth');
 
@@ -30,6 +30,7 @@ const validateBody = (schema) => (req, res, next) => {
 router.post('/', auth, validateBody(createReportSchema), reportsController.createReport);
 
 // Public query endpoints with optional auth for authority unblurred viewing
+router.get('/public-stats', reportsController.getPublicStats);
 router.get('/', optionalAuth, reportsController.getReports);
 router.get('/:id', optionalAuth, reportsController.getReportById);
 
@@ -37,6 +38,6 @@ router.get('/:id', optionalAuth, reportsController.getReportById);
 router.post('/:id/verify', auth, reportsController.verifyReport);
 
 // Citizen / user flagging (requires login, reason required)
-router.post('/:id/flag', auth, reportsController.flagReport);
+router.post('/:id/flag', auth, validateBody(flagReportSchema), reportsController.flagReport);
 
 module.exports = router;

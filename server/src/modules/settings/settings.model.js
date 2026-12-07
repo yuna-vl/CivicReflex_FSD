@@ -15,7 +15,7 @@ const settingsSchema = new mongoose.Schema(
     },
     municipalCorporation: {
       type: String,
-      default: 'Bruhat Bengaluru Mahanagara Palike'
+      default: 'Greater Bengaluru Authority (GBA)'
     },
     helpline: {
       type: String,
@@ -23,23 +23,31 @@ const settingsSchema = new mongoose.Schema(
     },
     portalUrl: {
       type: String,
-      default: 'https://civicreflex.gov.in'
+      default: () => process.env.CLIENT_URL || 'http://localhost:5173'
     },
     highSlaHours: {
       type: Number,
-      default: 24
+      default: 24,
+      min: [1, 'highSlaHours must be at least 1 hour'],
+      max: [8760, 'highSlaHours cannot exceed 8760 hours']
     },
     mediumSlaHours: {
       type: Number,
-      default: 48
+      default: 48,
+      min: [1, 'mediumSlaHours must be at least 1 hour'],
+      max: [8760, 'mediumSlaHours cannot exceed 8760 hours']
     },
     lowSlaHours: {
       type: Number,
-      default: 120
+      default: 120,
+      min: [1, 'lowSlaHours must be at least 1 hour'],
+      max: [8760, 'lowSlaHours cannot exceed 8760 hours']
     },
     autoEscalationDays: {
       type: Number,
-      default: 3
+      default: 3,
+      min: [0, 'autoEscalationDays cannot be negative'],
+      max: [365, 'autoEscalationDays cannot exceed 365 days']
     },
     duplicateGeoRadiusMeters: {
       type: Number,

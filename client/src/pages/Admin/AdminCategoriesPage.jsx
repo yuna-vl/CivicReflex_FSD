@@ -69,29 +69,41 @@ export const AdminCategoriesPage = () => {
     setIsModalOpen(true);
   };
 
-  const handleToggle = (categoryId) => {
-    const res = toggleCategoryStatus(categoryId, currentAdmin);
-    if (res.success) {
+  const handleToggle = async (categoryId) => {
+    const res = await toggleCategoryStatus(categoryId, currentAdmin);
+    if (res?.success) {
       setFeedback({
         type: res.status === 'Active' ? 'success' : 'alert',
-        message: `Category "${res.category.name}" is now ${res.status}. ${res.status === 'Deactivated' ? 'It is now hidden from new grievance submissions.' : 'It is now available for citizens to report.'}`
+        message: `Category "${res.category?.name || categoryId}" is now ${res.status}. ${res.status !== 'Active' ? 'It is now hidden from new grievance submissions.' : 'It is now available for citizens to report.'}`
+      });
+    } else {
+      setFeedback({
+        type: 'alert',
+        message: res?.error || 'Failed to update category status.'
       });
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name) {
-      alert('Category Name is required.');
+      setFeedback({ type: 'alert', message: 'Category Name is required.' });
       return;
     }
 
-    saveCategory(formData, currentAdmin);
-    setFeedback({
-      type: 'success',
-      message: `Category "${formData.name}" parameters saved successfully.`
-    });
-    setIsModalOpen(false);
+    const res = await saveCategory(formData, currentAdmin);
+    if (res?.success) {
+      setFeedback({
+        type: 'success',
+        message: `Category "${formData.name}" parameters saved successfully.`
+      });
+      setIsModalOpen(false);
+    } else {
+      setFeedback({
+        type: 'alert',
+        message: res?.error || 'Failed to save category.'
+      });
+    }
   };
 
   return (

@@ -25,6 +25,7 @@ pnpm-debug.log*
 # Nested subdirectories / scratch
 CivicReflex_FSD/
 /package-lock.json
+server/backups/
 
 # Editor & OS files
 .vscode/*

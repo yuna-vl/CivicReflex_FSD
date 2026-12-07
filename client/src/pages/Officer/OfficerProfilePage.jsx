@@ -64,7 +64,7 @@ export const OfficerProfilePage = () => {
                 {user?.designation || 'Junior Engineer (Roads)'}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                Field Service Badge: <strong>{user?.badgeNumber || 'NIC-MC-ENG-014'}</strong>
+                Field Service Badge: <strong>{user?.badgeNumber || user?.userCode || 'CR-MC-ENG-014'}</strong>
               </div>
             </div>
           </div>
@@ -80,7 +80,7 @@ export const OfficerProfilePage = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
               <MapPin size={16} color="var(--color-gold)" />
               <div>
-                <strong>Assigned Ward Boundary:</strong> {user?.ward || 'Ward 14 (South Zone)'}
+                <strong>Assigned Ward Boundary:</strong> {user?.ward || 'GBA Assigned Jurisdiction'}
               </div>
             </div>
 
@@ -94,7 +94,7 @@ export const OfficerProfilePage = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
               <Mail size={16} color="var(--color-gov-blue)" />
               <div>
-                <strong>Official Email:</strong> {user?.email || 'officer.pwd@civicreflex.gov.in'}
+                <strong>Official Email:</strong> {user?.email || 'officer.pwd@civicreflex.org'}
               </div>
             </div>
 

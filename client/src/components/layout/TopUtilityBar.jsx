@@ -170,25 +170,26 @@ export const TopUtilityBar = () => {
           </button>
           <span style={{ color: '#334155' }}>|</span>
 
-{/* Simple Mode Toggle */}
-<button
-  type="button"
-  onClick={toggleSimpleMode}
-  aria-pressed={simpleMode}
-  title={simpleMode ? 'Turn off simple mode' : 'Turn on simple mode (fewer animations and effects)'}
-  style={{
-    backgroundColor: simpleMode ? '#FFFF00' : 'transparent',
-    color: simpleMode ? '#000000' : '#FFFFFF',
-    border: '1px solid #334155',
-    padding: '1px 8px',
-    fontSize: '0.6875rem',
-    fontWeight: 700,
-    cursor: 'pointer',
-    borderRadius: '2px'
-  }}
->
-  {simpleMode ? 'Normal View' : 'Simple Mode'}
-</button>
+          {/* Simple Mode Toggle */}
+          <button
+            type="button"
+            onClick={toggleSimpleMode}
+            aria-pressed={Boolean(simpleMode)}
+            aria-label={simpleMode ? 'Disable Simple Mode and return to Normal View' : 'Enable Simple Mode for a simplified layout and larger text'}
+            title={simpleMode ? 'Return to Normal View' : 'Turn on Simple Mode (larger text, simplified layout, fewer distractions)'}
+            style={{
+              backgroundColor: simpleMode ? '#FFFF00' : 'transparent',
+              color: simpleMode ? '#000000' : '#FFFFFF',
+              border: '1px solid #334155',
+              padding: '1px 8px',
+              fontSize: '0.6875rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              borderRadius: '2px'
+            }}
+          >
+            {simpleMode ? 'Normal View' : 'Simple Mode'}
+          </button>
 
           <span style={{ color: '#334155' }}>|</span>
 

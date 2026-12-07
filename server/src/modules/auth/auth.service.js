@@ -7,6 +7,7 @@
 
 const User = require('../users/user.model');
 const ApiError = require('../../utils/ApiError');
+const env = require('../../config/env');
 const { nextSequence } = require('../../utils/counter');
 const { logAudit } = require('../audit/audit.service');
 const {
@@ -72,6 +73,11 @@ const login = async (email, password) => {
       role: 'unknown',
       description: 'Login attempt failed: email not found'
     });
+    throw new ApiError(401, 'Invalid email or password');
+  }
+
+  // Block seeded demo accounts from authenticating in production
+  if (env.nodeEnv === 'production' && user.isSeed) {
     throw new ApiError(401, 'Invalid email or password');
   }
 
@@ -149,6 +155,10 @@ const refresh = async (refreshToken) => {
     throw new ApiError(401, 'User not found or session expired');
   }
 
+  if (env.nodeEnv === 'production' && user.isSeed) {
+    throw new ApiError(401, 'User not found or session expired');
+  }
+
   if (user.accountStatus === 'Suspended') {
     throw new ApiError(403, 'Account suspended');
   }
@@ -179,9 +189,23 @@ const refresh = async (refreshToken) => {
 /**
  * Invalidates user refresh token session
  */
-const logout = async (user) => {
+const logout = async (user, refreshToken = null) => {
   if (user) {
     await User.findByIdAndUpdate(user._id, { $unset: { refreshTokenHash: 1 } });
+    return;
+  }
+  if (refreshToken) {
+    try {
+      const decoded = verifyRefreshToken(refreshToken);
+      if (decoded && decoded.sub) {
+        await User.findOneAndUpdate(
+          { userCode: decoded.sub },
+          { $unset: { refreshTokenHash: 1 } }
+        );
+      }
+    } catch {
+      // Ignore invalid/expired token during logout; cookie will still be cleared
+    }
   }
 };
 

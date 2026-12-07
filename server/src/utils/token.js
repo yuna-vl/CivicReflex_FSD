@@ -1,6 +1,6 @@
 /**
  * src/utils/token.js
- * 
+ *
  * Purpose:
  * Cryptographic helpers for password hashing (bcryptjs) and JWT issuance/verification.
  */
@@ -11,6 +11,8 @@ const jwt = require('jsonwebtoken');
 const {
   jwtAccessSecret,
   jwtRefreshSecret,
+  jwtIssuer,
+  jwtAudience,
   accessTtl,
   refreshTtl
 } = require('../config/env');
@@ -39,24 +41,34 @@ const signAccessToken = (user) => {
     {
       sub: user.userCode,
       email: user.email,
-      role: user.role
+      role: user.role,
+      tokenType: 'access'
     },
     jwtAccessSecret,
-    { expiresIn: accessTtl }
+    {
+      expiresIn: accessTtl,
+      issuer: jwtIssuer,
+      audience: jwtAudience
+    }
   );
 };
 
 /**
- * Signs a longer-lived refresh JWT
+ * Signs a longer-lived refresh JWT with unique jti for rotation tracking
  */
 const signRefreshToken = (user) => {
   return jwt.sign(
     {
       sub: user.userCode,
-      tokenType: 'refresh'
+      tokenType: 'refresh',
+      jti: crypto.randomUUID()
     },
     jwtRefreshSecret,
-    { expiresIn: refreshTtl }
+    {
+      expiresIn: refreshTtl,
+      issuer: jwtIssuer,
+      audience: jwtAudience
+    }
   );
 };
 
@@ -64,14 +76,31 @@ const signRefreshToken = (user) => {
  * Verifies and decodes an access token
  */
 const verifyAccessToken = (token) => {
-  return jwt.verify(token, jwtAccessSecret);
+  const decoded = jwt.verify(token, jwtAccessSecret, {
+    issuer: jwtIssuer,
+    audience: jwtAudience
+  });
+  if (!decoded || !decoded.sub || !decoded.role) {
+    throw new Error('Invalid access token claims');
+  }
+  if (decoded.tokenType && decoded.tokenType !== 'access') {
+    throw new Error('Invalid token type');
+  }
+  return decoded;
 };
 
 /**
  * Verifies and decodes a refresh token
  */
 const verifyRefreshToken = (token) => {
-  return jwt.verify(token, jwtRefreshSecret);
+  const decoded = jwt.verify(token, jwtRefreshSecret, {
+    issuer: jwtIssuer,
+    audience: jwtAudience
+  });
+  if (!decoded || !decoded.sub || decoded.tokenType !== 'refresh') {
+    throw new Error('Invalid refresh token claims');
+  }
+  return decoded;
 };
 
 /**

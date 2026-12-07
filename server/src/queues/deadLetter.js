@@ -13,7 +13,6 @@
 
 const { deadLetterQueue } = require('./queueDefinitions');
 const {
-  classificationQueue,
   duplicateDetectionQueue,
   slaQueue,
   notificationsQueue
@@ -22,10 +21,43 @@ const logger = require('../config/logger');
 
 /** Map original queue names → live Queue instances for replay */
 const QUEUE_MAP = {
-  classification: classificationQueue,
   'duplicate-detection': duplicateDetectionQueue,
   sla: slaQueue,
   notifications: notificationsQueue
+};
+
+/** Explicit allowlist of supported job names per queue */
+const ALLOWED_JOB_NAMES = {
+  'duplicate-detection': new Set(['check-duplicate']),
+  sla: new Set(['sla-sweep']),
+  notifications: new Set(['send-notification', 'outbox-sweep'])
+};
+
+/**
+ * Validates that the DLQ payload matches the expected schema for its queue and job name.
+ */
+const validateReplayPayload = (queueName, jobName, data) => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return false;
+  }
+
+  if (queueName === 'duplicate-detection' && jobName === 'check-duplicate') {
+    return typeof data.reportId === 'string' && data.reportId.trim().length > 0;
+  }
+
+  if (queueName === 'sla' && jobName === 'sla-sweep') {
+    return data.dryRun === undefined || typeof data.dryRun === 'boolean';
+  }
+
+  if (queueName === 'notifications' && jobName === 'send-notification') {
+    return typeof data.type === 'string' && data.type.trim().length > 0;
+  }
+
+  if (queueName === 'notifications' && jobName === 'outbox-sweep') {
+    return true;
+  }
+
+  return false;
 };
 
 // ─── Route to DLQ ─────────────────────────────────────────────────────────────
@@ -84,46 +116,105 @@ const listDeadLetterJobs = async (limit = 50) => {
 
 /**
  * Re-enqueues a DLQ job back onto its original queue so it can be retried.
- * Removes the DLQ entry on success.
+ * Enforces queue allowlist, job-name allowlist, payload validation, and
+ * idempotent replay protection.
+ *
+ * Shared return contract:
+ *   { replayed: boolean, newJobId: string | null, queueName: string | null, reason?: string }
  *
  * @param {string} dlqJobId - The BullMQ job ID in the dead-letter queue
- * @returns {Promise<{ replayed: boolean; newJobId: string | undefined }>}
+ * @returns {Promise<{ replayed: boolean; newJobId: string | null; queueName: string | null; reason?: string }>}
  */
 const replayDeadLetterJob = async (dlqJobId) => {
-  const dlqJob = await deadLetterQueue.getJob(dlqJobId);
-
-  if (!dlqJob) {
-    logger.warn({ dlqJobId }, '[DLQ] Replay requested for unknown job');
-    return { replayed: false, newJobId: undefined };
+  const cleanId = String(dlqJobId || '').trim();
+  if (!cleanId) {
+    return { replayed: false, newJobId: null, queueName: null, reason: 'invalid_job_id' };
   }
 
-  const { originalQueue, originalJobName, data } = dlqJob.data;
-  const targetQueue = QUEUE_MAP[originalQueue];
+  const dlqJob = await deadLetterQueue.getJob(cleanId);
 
+  if (!dlqJob) {
+    logger.warn({ dlqJobId: cleanId }, '[DLQ] Replay requested for unknown job');
+    return { replayed: false, newJobId: null, queueName: null, reason: 'not_found' };
+  }
+
+  const { originalQueue, originalJobName, data, replayedAt } = dlqJob.data || {};
+  if (replayedAt) {
+    logger.warn({ dlqJobId: cleanId, originalQueue }, '[DLQ] Duplicate replay blocked (replayedAt already set)');
+    return { replayed: false, newJobId: null, queueName: originalQueue || null, reason: 'already_replayed' };
+  }
+
+  const targetQueue = QUEUE_MAP[originalQueue];
   if (!targetQueue) {
     logger.error(
-      { dlqJobId, originalQueue },
-      '[DLQ] Cannot replay – original queue not recognised'
+      { dlqJobId: cleanId, originalQueue },
+      '[DLQ] Cannot replay – original queue not in allowlist'
     );
-    return { replayed: false, newJobId: undefined };
+    return { replayed: false, newJobId: null, queueName: originalQueue || null, reason: 'unsupported_queue' };
+  }
+
+  const allowedNames = ALLOWED_JOB_NAMES[originalQueue];
+  if (!allowedNames || !allowedNames.has(originalJobName)) {
+    logger.error(
+      { dlqJobId: cleanId, originalQueue, originalJobName },
+      '[DLQ] Cannot replay – job name not in allowlist'
+    );
+    return { replayed: false, newJobId: null, queueName: originalQueue, reason: 'unsupported_job_name' };
+  }
+
+  if (!validateReplayPayload(originalQueue, originalJobName, data)) {
+    logger.error(
+      { dlqJobId: cleanId, originalQueue, originalJobName },
+      '[DLQ] Cannot replay – payload failed schema validation'
+    );
+    return { replayed: false, newJobId: null, queueName: originalQueue, reason: 'invalid_payload' };
+  }
+
+  const replayJobId = `dlq-replay:${cleanId}`;
+  if (typeof targetQueue.getJob === 'function') {
+    const existingReplay = await targetQueue.getJob(replayJobId);
+    if (existingReplay) {
+      logger.warn({ dlqJobId: cleanId, originalQueue, replayJobId }, '[DLQ] Duplicate replay blocked (jobId already exists)');
+      return { replayed: false, newJobId: null, queueName: originalQueue, reason: 'already_replayed' };
+    }
   }
 
   const newJob = await targetQueue.add(originalJobName, data, {
-    // Fresh attempts; no inherited jobId so BullMQ treats it as a new job
+    jobId: replayJobId
   });
 
   logger.info(
-    { dlqJobId, originalQueue, newJobId: newJob.id },
+    { dlqJobId: cleanId, originalQueue, originalJobName, newJobId: newJob.id },
     '[DLQ] Job replayed onto original queue'
   );
 
-  // Clean up the DLQ entry
-  await dlqJob.remove();
+  // Best-effort DLQ record cleanup; deterministic replayJobId prevents duplicate execution if cleanup fails
+  if (typeof dlqJob.updateData === 'function') {
+    await dlqJob
+      .updateData({
+        ...dlqJob.data,
+        replayedAt: new Date().toISOString(),
+        replayedJobId: String(newJob.id)
+      })
+      .catch(() => {});
+  }
+  await dlqJob.remove().catch((err) => {
+    logger.error(
+      { err, dlqJobId: cleanId, newJobId: newJob.id },
+      '[DLQ] Re-enqueued job but failed to remove DLQ entry; idempotent jobId prevents duplicate replay'
+    );
+  });
 
-  return { replayed: true, newJobId: newJob.id };
+  return {
+    replayed: true,
+    newJobId: String(newJob.id),
+    queueName: originalQueue
+  };
 };
 
 module.exports = {
+  ALLOWED_JOB_NAMES,
+  validateReplayPayload,
   routeToDlq,
   listDeadLetterJobs,
   replayDeadLetterJob

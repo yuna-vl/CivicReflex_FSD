@@ -42,8 +42,8 @@ export const AdminModerationPage = () => {
   const filteredReports = useMemo(() => {
     return (reports || []).filter((r) => {
       // Status category
-      const isPending = r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review';
-      const isModerated = r.moderationStatus && r.moderationStatus !== 'Pending Moderation' && r.status !== 'Under Review';
+      const isPending = r.moderationStatus === 'Pending' || r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review';
+      const isModerated = r.moderationStatus && r.moderationStatus !== 'Pending' && r.moderationStatus !== 'Pending Moderation' && r.status !== 'Under Review';
 
       if (activeTab === 'PENDING' && !isPending) return false;
       if (activeTab === 'MODERATED' && !isModerated) return false;
@@ -82,12 +82,12 @@ export const AdminModerationPage = () => {
   }, [reports, activeTab, searchQuery]);
 
   // Tab counts
-  const pendingCount = (reports || []).filter((r) => r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review').length;
+  const pendingCount = (reports || []).filter((r) => r.moderationStatus === 'Pending' || r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review').length;
   const duplicateCount = (reports || []).filter((r) => (r.flagReason || '').toLowerCase().includes('duplicate')).length;
   const spamCount = (reports || []).filter((r) => (r.flagReason || '').toLowerCase().includes('spam') || (r.flagReason || '').toLowerCase().includes('advertisement')).length;
   const photoCount = (reports || []).filter((r) => (r.flagReason || '').toLowerCase().includes('photo') || (r.flagReason || '').toLowerCase().includes('selfie')).length;
   const falseCount = (reports || []).filter((r) => (r.flagReason || '').toLowerCase().includes('false') || (r.flagReason || '').toLowerCase().includes('alarmist')).length;
-  const moderatedCount = (reports || []).filter((r) => r.moderationStatus && r.moderationStatus !== 'Pending Moderation' && r.status !== 'Under Review').length;
+  const moderatedCount = (reports || []).filter((r) => r.moderationStatus && r.moderationStatus !== 'Pending' && r.moderationStatus !== 'Pending Moderation' && r.status !== 'Under Review').length;
 
   // Open review modal
   const handleOpenReview = (report) => {
@@ -100,7 +100,7 @@ export const AdminModerationPage = () => {
   };
 
   // Submit Moderation Action
-  const handleActionSubmit = (e) => {
+  const handleActionSubmit = async (e) => {
     e.preventDefault();
     if (!reviewReport) return;
 
@@ -113,21 +113,21 @@ export const AdminModerationPage = () => {
     } else if (activeAction === 'reject') {
       decision = 'Rejected';
       if (!rejectionReason.trim()) {
-        alert('Please provide a mandatory reason for rejecting this complaint.');
+        setActionFeedback({ type: 'alert', message: 'Please provide a mandatory reason for rejecting this complaint.' });
         return;
       }
       reason = rejectionReason;
     } else if (activeAction === 'duplicate') {
       decision = 'Duplicate';
       if (!primaryTicketId.trim()) {
-        alert('Please specify the primary ticket number to link this duplicate complaint.');
+        setActionFeedback({ type: 'alert', message: 'Please specify the primary ticket number to link this duplicate complaint.' });
         return;
       }
       reason = `Duplicate of primary ticket ${primaryTicketId}`;
     } else if (activeAction === 'clarify') {
       decision = 'Clarification Requested';
       if (!clarificationNotes.trim()) {
-        alert('Please write clarification instructions for the citizen.');
+        setActionFeedback({ type: 'alert', message: 'Please write clarification instructions for the citizen.' });
         return;
       }
       reason = clarificationNotes;
@@ -136,7 +136,7 @@ export const AdminModerationPage = () => {
       reason = escalationRemarks || 'Escalated to Senior Municipal Vigilance Cell for administrative inquiry.';
     }
 
-    const res = recordModerationDecision(reviewReport.ticketNumber, {
+    const res = await recordModerationDecision(reviewReport.ticketNumber, {
       decision,
       reason,
       primaryTicketId: activeAction === 'duplicate' ? primaryTicketId : null,
@@ -144,13 +144,18 @@ export const AdminModerationPage = () => {
       adminUser: currentAdmin
     });
 
-    if (res.success) {
+    if (res?.success) {
       setActionFeedback({
         type: decision === 'Approved' ? 'success' : decision === 'Rejected' ? 'alert' : 'warning',
         message: `Decision [${decision}] successfully committed for ticket ${reviewReport.ticketNumber}. Non-destructive record logged into audit register.`
       });
       setReviewReport(null);
       setActiveAction('none');
+    } else {
+      setActionFeedback({
+        type: 'alert',
+        message: res?.error || 'Failed to record moderation decision.'
+      });
     }
   };
 

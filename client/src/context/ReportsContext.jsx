@@ -17,7 +17,7 @@ import {
   normalizeReport,
   normalizeTicket
 } from '../lib/normalizers';
-import { validatePhotoValueForApi } from '../lib/imageUtils';
+import { validatePhotoValueForApi, validateMediaItemForApi } from '../lib/imageUtils';
 
 const STORAGE_KEYS = {
   REPORTS: 'civicreflex_reports_v4',
@@ -33,12 +33,12 @@ const STORAGE_KEYS = {
   SETTINGS: 'civicreflex_system_settings_v4'
 };
 
-// Default Simulated Citizen Profile (mock fallback only)
-const DEFAULT_CITIZEN = {
-  id: 'USR-88219',
-  name: 'Vikram R. Sharma',
-  phone: '+91 98765 44821',
-  email: 'vikram.sharma@example.com',
+// Default citizen fallback removed in live mode; mock fallback only used when IS_MOCK_MODE is true
+const MOCK_DEFAULT_CITIZEN = {
+  id: 'MOCK-CIT-001',
+  name: 'Mock Citizen',
+  phone: '',
+  email: '',
   ward: 'Ward 14 (South Zone)',
   memberSince: 'March 2026'
 };
@@ -190,7 +190,7 @@ const INITIAL_AUDIT_LOGS = [
     relatedRecord: 'ADM-SYS-001',
     user: 'CivicReflex System Administrator',
     role: 'admin',
-    description: 'System Administrator logged in from IP 10.14.0.12 (NIC GovNet Capital Gateway).'
+    description: 'System Administrator logged in via CivicReflex Secure Gateway.'
   },
   {
     id: 'AUD-2026-1005',
@@ -251,8 +251,8 @@ const INITIAL_AUDIT_LOGS = [
 const DEFAULT_SETTINGS = {
   portalName: 'CivicReflex – Citizen Civic Services & Accountability Portal',
   municipalCorporation: 'Capital City Municipal Corporation',
-  helpline: '1800-11-2026 (Toll-Free)',
-  portalUrl: 'https://civicreflex.gov.in',
+  helpline: '1533',
+  portalUrl: 'https://civicreflex.org',
   highSlaHours: 24,
   mediumSlaHours: 48,
   lowSlaHours: 120,
@@ -346,12 +346,12 @@ export const ReportsProvider = ({ children }) => {
 
   // 5. System Administrator: User Management Directory
   const [usersList, setUsersList] = useState(() =>
-    readJsonStorage(STORAGE_KEYS.USERS, INITIAL_USERS)
+    IS_MOCK_MODE ? readJsonStorage(STORAGE_KEYS.USERS, INITIAL_USERS) : []
   );
 
   // 6. System Administrator: Ward Directory
   const [wardsList, setWardsList] = useState(() =>
-    readJsonStorage(STORAGE_KEYS.WARDS, INITIAL_WARDS)
+    IS_MOCK_MODE ? readJsonStorage(STORAGE_KEYS.WARDS, INITIAL_WARDS) : []
   );
 
   // 7. System Administrator: Departments Directory (live API in live mode; mock seed only in mock mode)
@@ -362,27 +362,31 @@ export const ReportsProvider = ({ children }) => {
 
   // 8. System Administrator: Categories Directory
   const [categoriesList, setCategoriesList] = useState(() =>
-    readJsonStorage(STORAGE_KEYS.CATEGORIES, INITIAL_CATEGORIES)
+    IS_MOCK_MODE ? readJsonStorage(STORAGE_KEYS.CATEGORIES, INITIAL_CATEGORIES) : []
   );
 
   // 9. System Administrator: Append-Only Audit Logs Register
   const [auditLogs, setAuditLogs] = useState(() =>
-    readJsonStorage(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS)
+    IS_MOCK_MODE ? readJsonStorage(STORAGE_KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS) : []
   );
 
   // 10. System Administrator: Portal Configuration Settings
   const [systemSettings, setSystemSettings] = useState(() =>
-    readJsonStorage(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS)
+    IS_MOCK_MODE ? readJsonStorage(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS) : DEFAULT_SETTINGS
   );
 
-  const currentUser = authUser || DEFAULT_CITIZEN;
+  const currentUser = authUser || (IS_MOCK_MODE ? MOCK_DEFAULT_CITIZEN : null);
 
   // Hydrate live data from Express backend when not in mock mode
   const loadLiveSnapshot = useCallback(async () => {
-    const [reportsRes, ticketsRes, departmentsRes] = await Promise.all([
+    const isAdmin = authUser?.role === 'admin';
+    const [reportsRes, ticketsRes, departmentsRes, publicCategoriesRes] = await Promise.all([
       fetchAllPaginated('/reports', { limit: 50 }),
-      fetchAllPaginated('/tickets', { limit: 50 }).catch(() => ({ items: [] })),
-      apiRequest('/departments').catch(() => null)
+      authUser?.role && authUser.role !== 'citizen'
+        ? fetchAllPaginated('/tickets', { limit: 50 }).catch(() => ({ items: [] }))
+        : Promise.resolve({ items: [] }),
+      apiRequest('/departments').catch(() => null),
+      !isAdmin ? apiRequest('/categories').catch(() => null) : Promise.resolve(null)
     ]);
 
     const ticketMap = {};
@@ -415,7 +419,13 @@ export const ReportsProvider = ({ children }) => {
     setTickets(ticketMap);
 
     const trackedSet = new Set(myTicketIdsRef.current);
-    setUserReports(normalizedReports.filter((r) => trackedSet.has(r.ticketNumber)));
+    setUserReports(
+      normalizedReports.filter(
+        (r) =>
+          trackedSet.has(r.ticketNumber) ||
+          (authUser?.id && r.createdBy === authUser.id)
+      )
+    );
 
     if (Array.isArray(departmentsRes)) {
       setDepartmentsList(
@@ -425,7 +435,33 @@ export const ReportsProvider = ({ children }) => {
         }))
       );
     }
-  }, []);
+
+    if (isAdmin) {
+      const [usersRes, wardsRes, adminCategoriesRes, auditRes, settingsRes] = await Promise.all([
+        fetchAllPaginated('/admin/users', { limit: 100 }).catch(() => ({ items: [] })),
+        apiRequest('/admin/wards').catch(() => []),
+        apiRequest('/admin/categories').catch(() => []),
+        fetchAllPaginated('/admin/audit-logs', { limit: 100 }).catch(() => ({ items: [] })),
+        apiRequest('/admin/settings').catch(() => null)
+      ]);
+
+      setUsersList(Array.isArray(usersRes?.items) ? usersRes.items : []);
+      setWardsList(Array.isArray(wardsRes) ? wardsRes : []);
+      setCategoriesList(Array.isArray(adminCategoriesRes) ? adminCategoriesRes : []);
+      setAuditLogs(Array.isArray(auditRes?.items) ? auditRes.items : []);
+      if (settingsRes && typeof settingsRes === 'object') {
+        setSystemSettings(settingsRes);
+      }
+    } else {
+      const publicWardsRes = await apiRequest('/wards').catch(() => []);
+      setUsersList([]);
+      setWardsList(Array.isArray(publicWardsRes) ? publicWardsRes : []);
+      setAuditLogs([]);
+      if (Array.isArray(publicCategoriesRes)) {
+        setCategoriesList(publicCategoriesRes);
+      }
+    }
+  }, [authUser?.id, authUser?.role]);
 
   const refreshData = useCallback(async () => {
     if (IS_MOCK_MODE) return;
@@ -506,6 +542,7 @@ export const ReportsProvider = ({ children }) => {
   }, [blindSpotClusters]);
 
   useEffect(() => {
+    if (!IS_MOCK_MODE) return;
     try {
       localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(usersList));
     } catch (e) {
@@ -514,6 +551,7 @@ export const ReportsProvider = ({ children }) => {
   }, [usersList]);
 
   useEffect(() => {
+    if (!IS_MOCK_MODE) return;
     try {
       localStorage.setItem(STORAGE_KEYS.WARDS, JSON.stringify(wardsList));
     } catch (e) {
@@ -531,6 +569,7 @@ export const ReportsProvider = ({ children }) => {
   }, [departmentsList]);
 
   useEffect(() => {
+    if (!IS_MOCK_MODE) return;
     try {
       localStorage.setItem(STORAGE_KEYS.CATEGORIES, JSON.stringify(categoriesList));
     } catch (e) {
@@ -539,6 +578,7 @@ export const ReportsProvider = ({ children }) => {
   }, [categoriesList]);
 
   useEffect(() => {
+    if (!IS_MOCK_MODE) return;
     try {
       localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(auditLogs));
     } catch (e) {
@@ -547,6 +587,7 @@ export const ReportsProvider = ({ children }) => {
   }, [auditLogs]);
 
   useEffect(() => {
+    if (!IS_MOCK_MODE) return;
     try {
       localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(systemSettings));
     } catch (e) {
@@ -751,6 +792,7 @@ export const ReportsProvider = ({ children }) => {
     citizenName,
     citizenPhone,
     photoUrl,
+    media,
     latitude,
     longitude,
     type = 'issue',
@@ -868,7 +910,11 @@ export const ReportsProvider = ({ children }) => {
     }
 
     return (async () => {
-      const safePhotoUrl = photoUrl ? validatePhotoValueForApi(photoUrl) : '';
+      const safeMedia = Array.isArray(media)
+        ? media.map((m) => validateMediaItemForApi(m)).filter(Boolean)
+        : [];
+      const firstImage = safeMedia.find((m) => m.type === 'image');
+      const safePhotoUrl = photoUrl ? validatePhotoValueForApi(photoUrl) : (firstImage?.url || '');
       const payload = {
         title: (title || `${subcategory || resolvedCategoryName} in ${cleanWardLabel}`).trim(),
         category: resolvedCategoryName,
@@ -879,6 +925,7 @@ export const ReportsProvider = ({ children }) => {
         ...(location || landmark ? { location: location || `${landmark}, ${cleanWardLabel}` } : {}),
         ...(landmark ? { landmark } : {}),
         ...(safePhotoUrl ? { photoUrl: safePhotoUrl } : {}),
+        ...(safeMedia.length > 0 ? { media: safeMedia } : {}),
         ...(severity ? { severity } : {}),
         ...(timeOfDay ? { timeOfDay } : {}),
         ...(typeof isAnonymous === 'boolean' ? { isAnonymous } : {}),
@@ -955,7 +1002,7 @@ export const ReportsProvider = ({ children }) => {
         action: 'GRIEVANCE_LODGED',
         relatedRecord: normalizedTicket.ticketNumber,
         description: `Citizen registered new grievance: "${normalizedReport.title}" in ${normalizedReport.wardNumber}.`,
-        user: citizenName || currentUser.name,
+        user: citizenName || currentUser?.name || 'Citizen',
         role: 'citizen'
       });
 
@@ -1925,381 +1972,599 @@ export const ReportsProvider = ({ children }) => {
   // MILESTONE 4: SYSTEM ADMINISTRATOR METHODS
   // ==========================================
 
+  const refreshAdminAuditLogs = useCallback(async () => {
+    if (IS_MOCK_MODE || authUser?.role !== 'admin') return;
+    try {
+      const res = await fetchAllPaginated('/admin/audit-logs', { limit: 100 });
+      if (Array.isArray(res?.items)) {
+        setAuditLogs(res.items);
+      }
+    } catch {
+      // non-fatal background sync
+    }
+  }, [authUser?.role]);
+
+  const verifyAuditChain = useCallback(async () => {
+    if (IS_MOCK_MODE) {
+      return { status: 'intact', count: auditLogs.length };
+    }
+    return apiRequest('/admin/audit-logs/verify');
+  }, [auditLogs.length]);
+
+  const exportAuditLogsCsv = useCallback(async (params = {}) => {
+    if (IS_MOCK_MODE) {
+      const headers = ['auditId', 'timestamp', 'action', 'relatedRecord', 'user', 'role', 'description'];
+      const rows = auditLogs.map((l) =>
+        [l.auditId || l.id, l.timestamp, l.action, l.relatedRecord, l.user, l.role, l.description]
+          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      );
+      return [headers.join(','), ...rows].join('\n');
+    }
+    return apiRequest('/admin/audit-logs', { params: { ...params, format: 'csv' } });
+  }, [auditLogs]);
+
   /**
-   * Toggle user account suspension (Active <-> Suspended)
-   * Disallows self-suspension if admin is logged in as the target user.
+   * 1. Toggle user account suspension (Active <-> Suspended)
    */
-  const toggleUserSuspension = useCallback((userId, reason = '', adminUser = null) => {
+  const toggleUserSuspension = useCallback(async (userId, reason = '', adminUser = null) => {
     if (adminUser?.id === userId) {
       return { success: false, error: 'Administrative Protection: You cannot suspend your own active administrator account.' };
     }
 
-    let targetUser = null;
-    let nextStatus = 'Suspended';
-
-    setUsersList((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          nextStatus = u.accountStatus === 'Suspended' ? 'Active' : 'Suspended';
-          targetUser = {
-            ...u,
-            accountStatus: nextStatus,
-            suspensionReason: nextStatus === 'Suspended' ? (reason || 'Violation of portal acceptable use policy') : null,
-            suspendedAt: nextStatus === 'Suspended' ? getFormattedNow() : null,
-            suspendedBy: nextStatus === 'Suspended' ? (adminUser?.name || 'CivicReflex System Administrator') : null
-          };
-          return targetUser;
-        }
-        return u;
-      })
-    );
-
-    if (targetUser) {
-      addAuditLog({
-        action: nextStatus === 'Suspended' ? 'USER_SUSPENDED' : 'USER_REINSTATED',
-        relatedRecord: userId,
-        description: `User account ${targetUser.name} (${userId}) status changed to ${nextStatus}. ${nextStatus === 'Suspended' ? `Reason: ${reason || 'Administrative action'}` : 'Restored by Administrator'}.`,
-        user: adminUser?.name || 'System Administrator',
-        role: 'admin'
-      });
-      return { success: true, user: targetUser, status: nextStatus };
+    if (IS_MOCK_MODE) {
+      let targetUser = null;
+      let nextStatus = 'Suspended';
+      setUsersList((prev) =>
+        prev.map((u) => {
+          if (u.id === userId) {
+            nextStatus = u.accountStatus === 'Suspended' ? 'Active' : 'Suspended';
+            targetUser = {
+              ...u,
+              accountStatus: nextStatus,
+              suspensionReason: nextStatus === 'Suspended' ? (reason || 'Violation of portal acceptable use policy') : null,
+              suspendedAt: nextStatus === 'Suspended' ? getFormattedNow() : null,
+              suspendedBy: nextStatus === 'Suspended' ? (adminUser?.name || 'CivicReflex System Administrator') : null
+            };
+            return targetUser;
+          }
+          return u;
+        })
+      );
+      if (targetUser) {
+        addAuditLog({
+          action: nextStatus === 'Suspended' ? 'USER_SUSPENDED' : 'USER_REINSTATED',
+          relatedRecord: userId,
+          description: `User account ${targetUser.name} (${userId}) status changed to ${nextStatus}.`,
+          user: adminUser?.name || 'System Administrator',
+          role: 'admin'
+        });
+        return { success: true, user: targetUser, status: nextStatus };
+      }
+      return { success: false, error: 'User record not found in directory.' };
     }
 
-    return { success: false, error: 'User record not found in directory.' };
-  }, [addAuditLog]);
+    const existing = usersList.find((u) => u.id === userId || u.userCode === userId);
+    const isSuspending = existing ? existing.accountStatus !== 'Suspended' : Boolean(reason);
+    try {
+      const updatedUser = isSuspending
+        ? await apiRequest(`/admin/users/${encodeURIComponent(userId)}/suspend`, {
+            method: 'PATCH',
+            body: { reason: String(reason || '').trim() }
+          })
+        : await apiRequest(`/admin/users/${encodeURIComponent(userId)}/reinstate`, {
+            method: 'PATCH'
+          });
+
+      setUsersList((prev) =>
+        prev.map((u) => (u.id === userId || u.userCode === updatedUser.userCode ? updatedUser : u))
+      );
+      refreshAdminAuditLogs();
+      return { success: true, user: updatedUser, status: updatedUser.accountStatus };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to update user status.' };
+    }
+  }, [usersList, addAuditLog, refreshAdminAuditLogs]);
 
   /**
-   * Update User Record in Directory
+   * 2. Update User Record in Directory
    */
-  const updateUser = useCallback((userId, updatedData, adminUser = null) => {
-    let updatedUser = null;
-    setUsersList((prev) =>
-      prev.map((u) => {
-        if (u.id === userId) {
-          updatedUser = { ...u, ...updatedData };
-          return updatedUser;
-        }
-        return u;
-      })
-    );
+  const updateUser = useCallback(async (userId, updatedData, adminUser = null) => {
+    if (IS_MOCK_MODE) {
+      let updatedUser = null;
+      setUsersList((prev) =>
+        prev.map((u) => {
+          if (u.id === userId) {
+            updatedUser = { ...u, ...updatedData };
+            return updatedUser;
+          }
+          return u;
+        })
+      );
+      if (updatedUser) {
+        addAuditLog({
+          action: 'USER_PROFILE_UPDATED',
+          relatedRecord: userId,
+          description: `Admin updated user record for ${updatedUser.name} (${userId}).`,
+          user: adminUser?.name || 'System Administrator',
+          role: 'admin'
+        });
+        return { success: true, user: updatedUser };
+      }
+      return { success: false, error: 'User not found.' };
+    }
 
-    if (updatedUser) {
-      addAuditLog({
-        action: 'USER_PROFILE_UPDATED',
-        relatedRecord: userId,
-        description: `Admin updated user record for ${updatedUser.name} (${userId}). Role: ${updatedUser.role}.`,
-        user: adminUser?.name || 'System Administrator',
-        role: 'admin'
+    try {
+      const body = {
+        ...(updatedData.name !== undefined ? { name: updatedData.name } : {}),
+        ...(updatedData.role !== undefined ? { role: updatedData.role } : {}),
+        ...(updatedData.designation !== undefined ? { designation: updatedData.designation } : {}),
+        ...(updatedData.department !== undefined ? { department: updatedData.department } : {}),
+        ...(updatedData.ward !== undefined ? { ward: updatedData.ward } : {}),
+        ...(updatedData.phone !== undefined ? { phone: updatedData.phone } : {}),
+        ...(updatedData.badgeNumber !== undefined ? { badgeNumber: updatedData.badgeNumber } : {}),
+        ...(updatedData.accountStatus !== undefined ? { accountStatus: updatedData.accountStatus } : {})
+      };
+      const updatedUser = await apiRequest(`/admin/users/${encodeURIComponent(userId)}`, {
+        method: 'PATCH',
+        body
       });
+      setUsersList((prev) =>
+        prev.map((u) => (u.id === userId || u.userCode === updatedUser.userCode ? updatedUser : u))
+      );
+      refreshAdminAuditLogs();
       return { success: true, user: updatedUser };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to update user.' };
     }
-    return { success: false, error: 'User not found.' };
-  }, [addAuditLog]);
+  }, [addAuditLog, refreshAdminAuditLogs]);
 
   /**
-   * Create New User Record in Directory
+   * 3. Create New User Record in Directory
    */
-  const createUser = useCallback((userData, adminUser = null) => {
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const prefix = userData.role === 'admin' ? 'ADM' :
-                   userData.role === 'authority' ? 'AUTH' :
-                   userData.role === 'field_officer' ? 'OFF' : 'USR';
-    const newId = `${prefix}-${randomSuffix}`;
-    const formattedDate = getFormattedNow();
+  const createUser = useCallback(async (userData, adminUser = null) => {
+    if (IS_MOCK_MODE) {
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      const prefix = userData.role === 'admin' ? 'ADM' :
+                     userData.role === 'authority' ? 'AUTH' :
+                     userData.role === 'field_officer' ? 'OFF' : 'USR';
+      const newId = `${prefix}-${randomSuffix}`;
+      const newUser = {
+        id: newId,
+        name: userData.name,
+        email: userData.email,
+        role: userData.role,
+        designation: userData.designation || (userData.role === 'citizen' ? 'Registered Citizen' : 'Municipal Officer'),
+        department: userData.department || 'General Administration',
+        ward: userData.ward || 'Ward 14 (South Zone)',
+        phone: userData.phone || '+91 98000 00000',
+        registrationDate: getFormattedNow(),
+        accountStatus: 'Active',
+        submittedComplaintsCount: 0
+      };
+      setUsersList((prev) => [newUser, ...prev]);
+      addAuditLog({
+        action: 'USER_ACCOUNT_CREATED',
+        relatedRecord: newId,
+        description: `New ${userData.role} account created for ${userData.name} (${userData.email}).`,
+        user: adminUser?.name || 'System Administrator',
+        role: 'admin'
+      });
+      return { success: true, user: newUser };
+    }
 
-    const newUser = {
-      id: newId,
-      name: userData.name,
-      email: userData.email,
-      role: userData.role,
-      designation: userData.designation || (userData.role === 'citizen' ? 'Registered Citizen' : 'Municipal Officer'),
-      department: userData.department || 'General Administration',
-      ward: userData.ward || 'Ward 14 (South Zone)',
-      phone: userData.phone || '+91 98000 00000',
-      registrationDate: formattedDate,
-      accountStatus: 'Active',
-      submittedComplaintsCount: 0
-    };
-
-    setUsersList((prev) => [newUser, ...prev]);
-
-    addAuditLog({
-      action: 'USER_ACCOUNT_CREATED',
-      relatedRecord: newId,
-      description: `New ${userData.role} account created for ${userData.name} (${userData.email}).`,
-      user: adminUser?.name || 'System Administrator',
-      role: 'admin'
-    });
-
-    return { success: true, user: newUser };
-  }, [addAuditLog]);
+    try {
+      const created = await apiRequest('/admin/users', {
+        method: 'POST',
+        body: {
+          name: String(userData.name || '').trim(),
+          email: String(userData.email || '').trim().toLowerCase(),
+          password: String(userData.password || ''),
+          role: userData.role || 'citizen',
+          ...(userData.designation ? { designation: userData.designation } : {}),
+          ...(userData.department ? { department: userData.department } : {}),
+          ...(userData.ward ? { ward: userData.ward } : {}),
+          ...(userData.phone ? { phone: userData.phone } : {}),
+          ...(userData.badgeNumber ? { badgeNumber: userData.badgeNumber } : {})
+        }
+      });
+      setUsersList((prev) => [created, ...prev]);
+      refreshAdminAuditLogs();
+      return { success: true, user: created };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to create user.' };
+    }
+  }, [addAuditLog, refreshAdminAuditLogs]);
 
   /**
-   * Content Moderation Decision Commit (Non-Destructive)
-   * Decisions: 'Approved' | 'Rejected' | 'Duplicate' | 'Clarification Requested' | 'Escalated'
+   * 4. Content Moderation Decision Commit (Non-Destructive)
    */
-  const recordModerationDecision = useCallback((ticketNumber, {
-    decision, // 'Approved' | 'Rejected' | 'Duplicate' | 'Clarification Requested' | 'Escalated'
+  const recordModerationDecision = useCallback(async (ticketOrReportId, {
+    decision,
     reason = '',
     primaryTicketId = '',
     clarificationNotes = '',
     adminUser = null
   }) => {
-    const cleanId = String(ticketNumber).trim().toUpperCase();
-    const formattedDate = getFormattedNow();
-    const moderatorName = adminUser?.name || 'CivicReflex System Administrator';
+    const cleanId = String(ticketOrReportId || '').trim().toUpperCase();
 
-    // 1. Update Public Reports Register
-    setReports((prev) =>
-      prev.map((r) => {
-        if (r.ticketNumber !== cleanId) return r;
-
-        let newStatus = r.status;
-        let assignedDept = r.assignedDepartment;
-        let assignedOff = r.assignedOfficer;
-
-        if (decision === 'Approved') {
-          newStatus = 'Reported';
-          assignedDept = 'Roads and Infrastructure';
-          assignedOff = 'Awaiting Allocation';
-        } else if (decision === 'Rejected') {
-          newStatus = 'Rejected by Moderation';
-        } else if (decision === 'Duplicate') {
-          newStatus = 'Duplicate';
-        } else if (decision === 'Clarification Requested') {
-          newStatus = 'Clarification Requested';
-        } else if (decision === 'Escalated') {
-          newStatus = 'Under Vigilance Review';
-        }
-
-        const historyEntry = {
-          decision,
-          reason: reason || clarificationNotes || (decision === 'Duplicate' ? `Duplicate of ${primaryTicketId}` : 'Reviewed by Moderator'),
-          primaryTicketId: decision === 'Duplicate' ? primaryTicketId : null,
-          clarificationNotes: decision === 'Clarification Requested' ? clarificationNotes : null,
-          timestamp: formattedDate,
-          moderator: moderatorName
-        };
-
-        return {
-          ...r,
-          status: newStatus,
-          moderationStatus: decision,
-          assignedDepartment: assignedDept,
-          assignedOfficer: assignedOff,
-          primaryTicketMatch: decision === 'Duplicate' ? primaryTicketId : r.primaryTicketMatch,
-          moderationHistory: [...(r.moderationHistory || []), historyEntry],
-          actionsTaken: [
-            ...r.actionsTaken,
-            {
-              timestamp: formattedDate,
-              action: `Content Moderation Decision [${decision}]: ${reason || clarificationNotes || 'Evaluated by System Administrator'}`
-            }
-          ]
-        };
-      })
-    );
-
-    // 2. Update Tickets Mapping if present
-    setTickets((prev) => {
-      const ticket = prev[cleanId];
-      if (!ticket) return prev;
-
-      let newStatus = ticket.currentStatus;
-      if (decision === 'Approved') newStatus = 'Reported';
-      if (decision === 'Rejected') newStatus = 'Rejected by Moderation';
-      if (decision === 'Duplicate') newStatus = 'Duplicate';
-      if (decision === 'Clarification Requested') newStatus = 'Clarification Requested';
-      if (decision === 'Escalated') newStatus = 'Under Vigilance Review';
-
-      const timelineItem = {
-        stage: `Moderation: ${decision}`,
-        title: `Content Moderation Review – ${decision}`,
-        description: reason || clarificationNotes || `Decision: ${decision} by ${moderatorName}.`,
-        date: formattedDate,
-        completed: true,
-        officer: moderatorName
-      };
-
-      return {
-        ...prev,
-        [cleanId]: {
-          ...ticket,
-          currentStatus: newStatus,
-          moderationStatus: decision,
-          timeline: [...ticket.timeline, timelineItem]
-        }
-      };
-    });
-
-    // 3. Log to Administrative Audit Log
-    addAuditLog({
-      action: `MODERATION_${decision.toUpperCase().replace(/\s+/g, '_')}`,
-      relatedRecord: cleanId,
-      description: `Moderation verdict '${decision}' recorded on complaint ${cleanId}. ${reason || clarificationNotes || (decision === 'Duplicate' ? `Linked to ${primaryTicketId}` : '')}`,
-      user: moderatorName,
-      role: 'admin'
-    });
-
-    return { success: true, ticketNumber: cleanId, decision };
-  }, [addAuditLog]);
-
-  /**
-   * Save or Update Ward Record
-   */
-  const saveWard = useCallback((wardData, adminUser = null) => {
-    let isEdit = false;
-    setWardsList((prev) => {
-      const exists = prev.some((w) => w.wardNumber.toLowerCase() === wardData.wardNumber.toLowerCase());
-      if (exists) {
-        isEdit = true;
-        return prev.map((w) => (w.wardNumber.toLowerCase() === wardData.wardNumber.toLowerCase() ? { ...w, ...wardData } : w));
-      }
-      return [...prev, { ...wardData, totalGrievances: 0, resolvedGrievances: 0, resolutionRate: 100, status: 'Active' }];
-    });
-
-    addAuditLog({
-      action: isEdit ? 'WARD_CONFIG_UPDATED' : 'WARD_ADDED',
-      relatedRecord: wardData.wardNumber,
-      description: `Ward ${wardData.wardNumber} (${wardData.wardName}) ${isEdit ? 'configuration updated' : 'created'}. Zone: ${wardData.zone}.`,
-      user: adminUser?.name || 'System Administrator',
-      role: 'admin'
-    });
-
-    return { success: true };
-  }, [addAuditLog]);
-
-  /**
-   * Delete or Deactivate Ward Record
-   */
-  const deleteWard = useCallback((wardNumber, adminUser = null) => {
-    setWardsList((prev) => prev.filter((w) => w.wardNumber !== wardNumber));
-    addAuditLog({
-      action: 'WARD_REMOVED',
-      relatedRecord: wardNumber,
-      description: `Ward ${wardNumber} decommissioned from active municipal directory.`,
-      user: adminUser?.name || 'System Administrator',
-      role: 'admin'
-    });
-    return { success: true };
-  }, [addAuditLog]);
-
-  /**
-   * Save or Update Department Record
-   */
-  const saveDepartment = useCallback((deptData, adminUser = null) => {
-    let isEdit = false;
-    const deptId = deptData.id || `dept-${Date.now()}`;
-
-    setDepartmentsList((prev) => {
-      const exists = prev.some((d) => d.id === deptId || d.name.toLowerCase() === deptData.name.toLowerCase());
-      if (exists) {
-        isEdit = true;
-        return prev.map((d) => (d.id === deptId || d.name.toLowerCase() === deptData.name.toLowerCase() ? { ...d, ...deptData } : d));
-      }
-      return [...prev, { ...deptData, id: deptId, activeComplaints: 0, slaComplianceRate: 100 }];
-    });
-
-    addAuditLog({
-      action: isEdit ? 'DEPARTMENT_UPDATED' : 'DEPARTMENT_ADDED',
-      relatedRecord: deptData.code || deptId,
-      description: `Department "${deptData.name}" ${isEdit ? 'updated' : 'added to directory'}. Nodal Officer: ${deptData.nodalOfficer}.`,
-      user: adminUser?.name || 'System Administrator',
-      role: 'admin'
-    });
-
-    return { success: true };
-  }, [addAuditLog]);
-
-  /**
-   * Delete Department Record
-   */
-  const deleteDepartment = useCallback((deptId, adminUser = null) => {
-    setDepartmentsList((prev) => prev.filter((d) => d.id !== deptId));
-    addAuditLog({
-      action: 'DEPARTMENT_REMOVED',
-      relatedRecord: deptId,
-      description: `Department record ID ${deptId} removed from system directory.`,
-      user: adminUser?.name || 'System Administrator',
-      role: 'admin'
-    });
-    return { success: true };
-  }, [addAuditLog]);
-
-  /**
-   * Save or Update Civic Category Record
-   */
-  const saveCategory = useCallback((categoryData, adminUser = null) => {
-    let isEdit = false;
-    const catId = categoryData.id || `cat-${Date.now()}`;
-
-    setCategoriesList((prev) => {
-      const exists = prev.some((c) => c.id === catId);
-      if (exists) {
-        isEdit = true;
-        return prev.map((c) => (c.id === catId ? { ...c, ...categoryData } : c));
-      }
-      return [...prev, { ...categoryData, id: catId, status: 'Active' }];
-    });
-
-    addAuditLog({
-      action: isEdit ? 'CATEGORY_UPDATED' : 'CATEGORY_ADDED',
-      relatedRecord: catId,
-      description: `Civic Category "${categoryData.name}" ${isEdit ? 'parameters modified' : 'added to portal'}. SLA: ${categoryData.defaultSlaHours}h.`,
-      user: adminUser?.name || 'System Administrator',
-      role: 'admin'
-    });
-
-    return { success: true };
-  }, [addAuditLog]);
-
-  /**
-   * Toggle Civic Category Status (Active <-> Deactivated)
-   * Deactivated categories are hidden from new /report submissions but preserved on historical records.
-   */
-  const toggleCategoryStatus = useCallback((categoryId, adminUser = null) => {
-    let targetCat = null;
-    let nextStatus = 'Deactivated';
-
-    setCategoriesList((prev) =>
-      prev.map((c) => {
-        if (c.id === categoryId) {
-          nextStatus = c.status === 'Active' ? 'Deactivated' : 'Active';
-          targetCat = { ...c, status: nextStatus };
-          return targetCat;
-        }
-        return c;
-      })
-    );
-
-    if (targetCat) {
+    if (IS_MOCK_MODE) {
+      const formattedDate = getFormattedNow();
+      const moderatorName = adminUser?.name || 'CivicReflex System Administrator';
+      setReports((prev) =>
+        prev.map((r) => {
+          if (r.ticketNumber !== cleanId && r.id !== cleanId) return r;
+          let newStatus = r.status;
+          if (decision === 'Approved') newStatus = 'Reported';
+          else if (decision === 'Rejected') newStatus = 'Rejected by Moderation';
+          else if (decision === 'Duplicate') newStatus = 'Duplicate';
+          else if (decision === 'Clarification Requested') newStatus = 'Clarification Requested';
+          else if (decision === 'Escalated') newStatus = 'Escalated';
+          return { ...r, status: newStatus, moderationStatus: decision };
+        })
+      );
       addAuditLog({
-        action: nextStatus === 'Active' ? 'CATEGORY_ACTIVATED' : 'CATEGORY_DEACTIVATED',
-        relatedRecord: categoryId,
-        description: `Civic Category "${targetCat.name}" is now ${nextStatus}. ${nextStatus === 'Deactivated' ? 'Hidden from citizen reporting form.' : 'Restored for citizen reporting.'}`,
+        action: `MODERATION_${decision.toUpperCase().replace(/\s+/g, '_')}`,
+        relatedRecord: cleanId,
+        description: `Moderation verdict '${decision}' recorded on ${cleanId}.`,
+        user: moderatorName,
+        role: 'admin'
+      });
+      return { success: true, ticketNumber: cleanId, decision };
+    }
+
+    const actionMap = {
+      Approved: 'approve',
+      Rejected: 'reject',
+      Duplicate: 'duplicate',
+      'Clarification Requested': 'clarify',
+      Escalated: 'escalate'
+    };
+    const backendAction = actionMap[decision] || String(decision || '').toLowerCase();
+    const matchedReport =
+      reportsRef.current.find((r) => r.reportId === cleanId || r.id === cleanId || r.ticketNumber === cleanId) || null;
+    const targetReportId = matchedReport?.reportId || matchedReport?.id || cleanId;
+
+    try {
+      const updatedRaw = await apiRequest(`/admin/moderation/${encodeURIComponent(targetReportId)}/decision`, {
+        method: 'POST',
+        body: {
+          action: backendAction,
+          ...(reason || clarificationNotes ? { reason: reason || clarificationNotes } : {}),
+          ...(backendAction === 'duplicate' && primaryTicketId ? { duplicateOf: primaryTicketId } : {})
+        }
+      });
+
+      const normalized = normalizeReport(updatedRaw);
+      setReports((prev) => prev.map((r) => (r.id === normalized.id ? normalized : r)));
+      if (normalized.ticketNumber && ticketsRef.current[normalized.ticketNumber]) {
+        setTickets((prev) => ({
+          ...prev,
+          [normalized.ticketNumber]: normalizeTicket(
+            { ...prev[normalized.ticketNumber], currentStatus: normalized.status },
+            normalized
+          )
+        }));
+      }
+      refreshAdminAuditLogs();
+      return { success: true, report: normalized, ticketNumber: normalized.ticketNumber, decision };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to record moderation decision.' };
+    }
+  }, [addAuditLog, refreshAdminAuditLogs]);
+
+  /**
+   * 5. Update Ward Operational Assignments & Status Only (Official GBA boundaries/names are read-only)
+   */
+  const updateWardOperational = useCallback(async (wardUidOrNumber, operationalData) => {
+    if (IS_MOCK_MODE) {
+      return { success: false, error: 'Mock mode does not support GBA ward updates.' };
+    }
+
+    try {
+      const payload = {};
+      if (operationalData.assignedAuthority !== undefined) {
+        payload.assignedAuthority = operationalData.assignedAuthority;
+      }
+      if (Array.isArray(operationalData.fieldOfficers)) {
+        payload.fieldOfficers = operationalData.fieldOfficers;
+      }
+      if (operationalData.status) {
+        payload.status = operationalData.status;
+      }
+
+      await apiRequest(`/admin/wards/${encodeURIComponent(wardUidOrNumber)}`, {
+        method: 'PATCH',
+        body: payload
+      });
+      const refreshedWards = await apiRequest('/admin/wards');
+      if (Array.isArray(refreshedWards)) setWardsList(refreshedWards);
+      refreshAdminAuditLogs();
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to update ward operational settings.' };
+    }
+  }, [refreshAdminAuditLogs]);
+
+  /**
+   * 6. Detect GBA Ward via Server Authoritative Geospatial Lookup
+   */
+  const detectWardByGps = useCallback(async (lat, lng) => {
+    if (IS_MOCK_MODE) {
+      return { status: 'unassigned', ward: null, matchedCount: 0, message: 'GPS lookup disabled in mock mode.' };
+    }
+    try {
+      const res = await apiRequest(`/wards/detect?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+      return res;
+    } catch (err) {
+      return {
+        status: 'unassigned',
+        ward: null,
+        matchedCount: 0,
+        error: err?.message || 'Unable to detect ward from coordinates.'
+      };
+    }
+  }, []);
+
+  /**
+   * 6b. Fetch Full Ward Record Including GeoJSON Boundary
+   */
+  const fetchWardById = useCallback(async (wardUid) => {
+    if (!wardUid || IS_MOCK_MODE) return null;
+    try {
+      return await apiRequest(`/wards/${encodeURIComponent(wardUid)}`);
+    } catch {
+      return null;
+    }
+  }, []);
+
+  /**
+   * 7. Save or Update Department Record
+   */
+  const saveDepartment = useCallback(async (deptData, adminUser = null) => {
+    if (IS_MOCK_MODE) {
+      const deptId = deptData.id || `dept-${Date.now()}`;
+      setDepartmentsList((prev) => {
+        const exists = prev.some((d) => d.id === deptId || d.name.toLowerCase() === deptData.name.toLowerCase());
+        if (exists) {
+          return prev.map((d) => (d.id === deptId || d.name.toLowerCase() === deptData.name.toLowerCase() ? { ...d, ...deptData } : d));
+        }
+        return [...prev, { ...deptData, id: deptId, activeComplaints: 0, slaComplianceRate: 100 }];
+      });
+      addAuditLog({
+        action: 'DEPARTMENT_UPDATED',
+        relatedRecord: deptData.code || deptId,
+        description: `Department "${deptData.name}" saved.`,
         user: adminUser?.name || 'System Administrator',
         role: 'admin'
       });
-      return { success: true, category: targetCat, status: nextStatus };
+      return { success: true };
     }
 
-    return { success: false, error: 'Category not found.' };
-  }, [addAuditLog]);
+    const codeUpper = String(deptData.code || '').trim().toUpperCase();
+    const exists = departmentsList.some((d) => String(d.code).toUpperCase() === codeUpper);
+
+    try {
+      if (exists) {
+        await apiRequest(`/admin/departments/${encodeURIComponent(codeUpper)}`, {
+          method: 'PATCH',
+          body: {
+            name: deptData.name,
+            ...(deptData.description !== undefined ? { description: deptData.description } : {}),
+            ...(deptData.administrativeScope !== undefined ? { administrativeScope: deptData.administrativeScope } : {}),
+            ...(deptData.corporationName !== undefined ? { corporationName: deptData.corporationName } : {}),
+            ...(deptData.nodalOfficer !== undefined ? { nodalOfficer: deptData.nodalOfficer } : {}),
+            ...(deptData.budgetAllocated !== undefined ? { budgetAllocated: deptData.budgetAllocated } : {}),
+            ...(deptData.contactEmail !== undefined ? { contactEmail: deptData.contactEmail } : {})
+          }
+        });
+      } else {
+        await apiRequest('/departments', {
+          method: 'POST',
+          body: {
+            name: deptData.name,
+            code: codeUpper,
+            ...(deptData.description ? { description: deptData.description } : {}),
+            ...(deptData.administrativeScope ? { administrativeScope: deptData.administrativeScope } : {}),
+            ...(deptData.corporationName ? { corporationName: deptData.corporationName } : {}),
+            ...(deptData.contactEmail ? { contactEmail: deptData.contactEmail } : {})
+          }
+        });
+      }
+      const refreshed = await apiRequest('/departments');
+      if (Array.isArray(refreshed)) {
+        setDepartmentsList(refreshed.map((dept) => ({ ...dept, id: dept.id || dept._id || dept.code })));
+      }
+      refreshAdminAuditLogs();
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to save department.' };
+    }
+  }, [departmentsList, addAuditLog, refreshAdminAuditLogs]);
 
   /**
-   * Save System Configuration Settings
+   * 8. Delete Department Record
    */
-  const saveSystemSettings = useCallback((newSettings, adminUser = null) => {
-    setSystemSettings((prev) => ({ ...prev, ...newSettings }));
-    addAuditLog({
-      action: 'SYSTEM_SETTINGS_UPDATED',
-      relatedRecord: 'SYS-GLOBAL-CONFIG',
-      description: 'System configuration and policy parameters updated by Administrator.',
-      user: adminUser?.name || 'System Administrator',
-      role: 'admin'
-    });
-    return { success: true };
-  }, [addAuditLog]);
+  const deleteDepartment = useCallback(async (deptIdOrCode, adminUser = null) => {
+    if (IS_MOCK_MODE) {
+      setDepartmentsList((prev) => prev.filter((d) => d.id !== deptIdOrCode));
+      addAuditLog({
+        action: 'DEPARTMENT_REMOVED',
+        relatedRecord: deptIdOrCode,
+        description: `Department ${deptIdOrCode} removed.`,
+        user: adminUser?.name || 'System Administrator',
+        role: 'admin'
+      });
+      return { success: true };
+    }
+
+    const found = departmentsList.find((d) => d.id === deptIdOrCode || d._id === deptIdOrCode || d.code === deptIdOrCode);
+    const targetCode = found?.code || deptIdOrCode;
+    try {
+      await apiRequest(`/admin/departments/${encodeURIComponent(targetCode)}`, {
+        method: 'DELETE'
+      });
+      setDepartmentsList((prev) => prev.filter((d) => d.code !== targetCode));
+      refreshAdminAuditLogs();
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to delete department.' };
+    }
+  }, [departmentsList, addAuditLog, refreshAdminAuditLogs]);
+
+  /**
+   * 9. Save or Update Civic Category Record
+   */
+  const saveCategory = useCallback(async (categoryData, adminUser = null) => {
+    if (IS_MOCK_MODE) {
+      const catId = categoryData.id || `cat-${Date.now()}`;
+      setCategoriesList((prev) => {
+        const exists = prev.some((c) => c.id === catId);
+        if (exists) {
+          return prev.map((c) => (c.id === catId ? { ...c, ...categoryData } : c));
+        }
+        return [...prev, { ...categoryData, id: catId, status: 'Active' }];
+      });
+      addAuditLog({
+        action: 'CATEGORY_UPDATED',
+        relatedRecord: catId,
+        description: `Category "${categoryData.name}" saved.`,
+        user: adminUser?.name || 'System Administrator',
+        role: 'admin'
+      });
+      return { success: true };
+    }
+
+    const existing = categoriesList.find((c) => c.id === categoryData.id || c._id === categoryData.id);
+    try {
+      if (existing) {
+        const targetId = existing._id || existing.id;
+        await apiRequest(`/admin/categories/${encodeURIComponent(targetId)}`, {
+          method: 'PATCH',
+          body: {
+            name: categoryData.name,
+            department: categoryData.department,
+            defaultPriority: categoryData.defaultPriority || 'Medium',
+            defaultSlaHours: Number(categoryData.defaultSlaHours) || 48,
+            status: categoryData.status === 'Deactivated' ? 'Inactive' : (categoryData.status || 'Active'),
+            ...(categoryData.description !== undefined ? { description: categoryData.description } : {})
+          }
+        });
+      } else {
+        await apiRequest('/admin/categories', {
+          method: 'POST',
+          body: {
+            name: categoryData.name,
+            department: categoryData.department,
+            defaultPriority: categoryData.defaultPriority || 'Medium',
+            defaultSlaHours: Number(categoryData.defaultSlaHours) || 48,
+            status: categoryData.status === 'Deactivated' ? 'Inactive' : (categoryData.status || 'Active'),
+            ...(categoryData.description ? { description: categoryData.description } : {})
+          }
+        });
+      }
+      const refreshed = await apiRequest('/admin/categories');
+      if (Array.isArray(refreshed)) setCategoriesList(refreshed);
+      refreshAdminAuditLogs();
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to save category.' };
+    }
+  }, [categoriesList, addAuditLog, refreshAdminAuditLogs]);
+
+  /**
+   * 10. Toggle Civic Category Status (Active <-> Inactive)
+   */
+  const toggleCategoryStatus = useCallback(async (categoryId, adminUser = null) => {
+    if (IS_MOCK_MODE) {
+      let targetCat = null;
+      let nextStatus = 'Deactivated';
+      setCategoriesList((prev) =>
+        prev.map((c) => {
+          if (c.id === categoryId) {
+            nextStatus = c.status === 'Active' ? 'Deactivated' : 'Active';
+            targetCat = { ...c, status: nextStatus };
+            return targetCat;
+          }
+          return c;
+        })
+      );
+      if (targetCat) {
+        addAuditLog({
+          action: nextStatus === 'Active' ? 'CATEGORY_ACTIVATED' : 'CATEGORY_DEACTIVATED',
+          relatedRecord: categoryId,
+          description: `Category "${targetCat.name}" is now ${nextStatus}.`,
+          user: adminUser?.name || 'System Administrator',
+          role: 'admin'
+        });
+        return { success: true, category: targetCat, status: nextStatus };
+      }
+      return { success: false, error: 'Category not found.' };
+    }
+
+    const target = categoriesList.find((c) => c.id === categoryId || c._id === categoryId);
+    if (!target) {
+      return { success: false, error: 'Category not found.' };
+    }
+    const nextStatus = target.status === 'Active' ? 'Inactive' : 'Active';
+    try {
+      const updated = await apiRequest(`/admin/categories/${encodeURIComponent(target._id || target.id)}`, {
+        method: 'PATCH',
+        body: { status: nextStatus }
+      });
+      setCategoriesList((prev) => prev.map((c) => (c.id === updated.id || c._id === updated._id ? updated : c)));
+      refreshAdminAuditLogs();
+      return { success: true, category: updated, status: nextStatus };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to update category status.' };
+    }
+  }, [categoriesList, addAuditLog, refreshAdminAuditLogs]);
+
+  /**
+   * 11. Save System Configuration Settings
+   */
+  const saveSystemSettings = useCallback(async (newSettings, adminUser = null) => {
+    if (IS_MOCK_MODE) {
+      setSystemSettings((prev) => ({ ...prev, ...newSettings }));
+      addAuditLog({
+        action: 'SYSTEM_SETTINGS_UPDATED',
+        relatedRecord: 'SYS-GLOBAL-CONFIG',
+        description: 'System configuration updated.',
+        user: adminUser?.name || 'System Administrator',
+        role: 'admin'
+      });
+      return { success: true };
+    }
+
+    const payload = {
+      ...(newSettings.portalName !== undefined ? { portalName: newSettings.portalName } : {}),
+      ...(newSettings.municipalCorporation !== undefined ? { municipalCorporation: newSettings.municipalCorporation } : {}),
+      ...(newSettings.helpline !== undefined ? { helpline: newSettings.helpline } : {}),
+      ...(newSettings.portalUrl !== undefined ? { portalUrl: newSettings.portalUrl } : {}),
+      ...(newSettings.highSlaHours !== undefined ? { highSlaHours: Number(newSettings.highSlaHours) } : {}),
+      ...(newSettings.mediumSlaHours !== undefined ? { mediumSlaHours: Number(newSettings.mediumSlaHours) } : {}),
+      ...(newSettings.lowSlaHours !== undefined ? { lowSlaHours: Number(newSettings.lowSlaHours) } : {}),
+      ...(newSettings.autoEscalationDays !== undefined ? { autoEscalationDays: Number(newSettings.autoEscalationDays) } : {}),
+      ...(newSettings.duplicateGeoRadiusMeters !== undefined ? { duplicateGeoRadiusMeters: Number(newSettings.duplicateGeoRadiusMeters) } : {}),
+      ...(newSettings.autoQuarantineSpam !== undefined ? { autoQuarantineSpam: Boolean(newSettings.autoQuarantineSpam) } : {}),
+      ...(newSettings.aiSpamSensitivity !== undefined ? { aiSpamSensitivity: newSettings.aiSpamSensitivity } : {}),
+      ...(newSettings.enableSmsAlerts !== undefined ? { enableSmsAlerts: Boolean(newSettings.enableSmsAlerts) } : {}),
+      ...(newSettings.enableEmailAlerts !== undefined ? { enableEmailAlerts: Boolean(newSettings.enableEmailAlerts) } : {}),
+      ...(newSettings.dailyDigestTime !== undefined ? { dailyDigestTime: newSettings.dailyDigestTime } : {})
+    };
+
+    try {
+      const saved = await apiRequest('/admin/settings', {
+        method: 'PUT',
+        body: payload
+      });
+      setSystemSettings(saved);
+      refreshAdminAuditLogs();
+      return { success: true, settings: saved };
+    } catch (err) {
+      return { success: false, error: err?.message || 'Unable to save system settings.' };
+    }
+  }, [addAuditLog, refreshAdminAuditLogs]);
 
   return (
     <ReportsContext.Provider
@@ -2336,14 +2601,18 @@ export const ReportsProvider = ({ children }) => {
         updateUser,
         createUser,
         recordModerationDecision,
-        saveWard,
-        deleteWard,
+        updateWardOperational,
+        detectWardByGps,
+        fetchWardById,
         saveDepartment,
         deleteDepartment,
         saveCategory,
         toggleCategoryStatus,
         saveSystemSettings,
-        addAuditLog
+        addAuditLog,
+        refreshAdminAuditLogs,
+        verifyAuditChain,
+        exportAuditLogsCsv
       }}
     >
       {children}

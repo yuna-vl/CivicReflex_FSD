@@ -1,9 +1,14 @@
-import React from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useReports } from '../../hooks/useReports';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
 import Table from '../../components/common/Table';
+import AuthoritySlaQueuePanel from '../../components/common/AuthoritySlaQueuePanel';
+import {
+  fetchAuthorityTrendAnalytics,
+  fetchAuthorityWardAnalytics
+} from '../../lib/phase4Api';
 import {
   Inbox,
   Clock,
@@ -44,26 +49,37 @@ export const AuthorityDashboardPage = () => {
     { name: 'Footpath & Accessibility', count: reports.filter((r) => r.category.includes('Footpath') || r.category.includes('Accessibility')).length, color: '#38A169' }
   ];
 
-  // Ward Performance Data
-  const wardData = [
-    { ward: 'Ward 14 (South Zone)', total: 18, resolved: 14, rate: 77.7 },
-    { ward: 'Ward 08 (Central Zone)', total: 15, resolved: 12, rate: 80.0 },
-    { ward: 'Ward 22 (North Zone)', total: 12, resolved: 8, rate: 66.6 },
-    { ward: 'Ward 11 (West Zone)', total: 9, resolved: 7, rate: 77.7 },
-    { ward: 'Ward 03 (Central Zone)', total: 8, resolved: 6, rate: 75.0 }
-  ];
+  const [trendRange, setTrendRange] = useState('7d');
+  const [trendDays, setTrendDays] = useState([]);
+  const [wardData, setWardData] = useState([]);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [analyticsError, setAnalyticsError] = useState('');
 
-  // Trend Data for Grievance Registrations (Past 7 Days Simulation)
-  const trendDays = [
-    { day: '26 Oct', count: 4 },
-    { day: '27 Oct', count: 7 },
-    { day: '28 Oct', count: 9 },
-    { day: '29 Oct', count: 12 },
-    { day: '30 Oct', count: 8 },
-    { day: '31 Oct', count: 14 },
-    { day: '01 Nov', count: 11 }
-  ];
-  const maxDayCount = 16;
+  const loadAnalytics = useCallback(async () => {
+    setAnalyticsLoading(true);
+    setAnalyticsError('');
+    try {
+      const [trendRes, wardRes] = await Promise.all([
+        fetchAuthorityTrendAnalytics({ range: trendRange }),
+        fetchAuthorityWardAnalytics({ page: 1, limit: 8 })
+      ]);
+      setTrendDays(Array.isArray(trendRes?.items) ? trendRes.items : []);
+      setWardData(Array.isArray(wardRes?.data) ? wardRes.data : []);
+    } catch (err) {
+      setTrendDays([]);
+      setWardData([]);
+      setAnalyticsError(err?.message || 'Unable to load live analytics from server.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [trendRange]);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
+
+  const maxDayCount = Math.max(1, ...trendDays.map((d) => d.count || 0));
+  const totalTrendInflow = trendDays.reduce((acc, d) => acc + (d.count || 0), 0);
 
   // Recent Grievances Columns
   const recentColumns = [
@@ -182,7 +198,7 @@ export const AuthorityDashboardPage = () => {
           <div style={{ fontSize: '1.875rem', fontWeight: 700, color: 'var(--color-primary-navy)', margin: '0.35rem 0' }}>
             {totalGrievances}
           </div>
-          <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Registered in South & Central Zones</div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>Across Greater Bengaluru Authority (GBA)</div>
         </div>
 
         {/* Awaiting Verification */}
@@ -322,47 +338,69 @@ export const AuthorityDashboardPage = () => {
             boxShadow: 'var(--shadow-subtle)'
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div>
               <h3 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.125rem', color: 'var(--color-primary-navy)', margin: 0 }}>
-                Grievance Inflow Velocity (7-Day Trend)
+                Grievance Inflow Velocity (UTC Trend)
               </h3>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
-                New citizen grievance registrations recorded per day
+                New canonical citizen grievance registrations recorded per day (UTC)
               </div>
             </div>
-            <TrendingUp size={18} color="var(--color-gov-blue)" />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              {['7d', '30d', '90d'].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setTrendRange(r)}
+                  className={`btn btn-sm ${trendRange === r ? 'btn-primary' : 'btn-secondary'}`}
+                >
+                  {r.toUpperCase()}
+                </button>
+              ))}
+              <TrendingUp size={18} color="var(--color-gov-blue)" />
+            </div>
           </div>
 
-          {/* SVG & Bar Chart */}
-          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', height: '170px', paddingTop: '1rem', borderBottom: '1px solid var(--color-border-light)' }}>
-            {trendDays.map((t) => {
-              const heightPercent = Math.round((t.count / maxDayCount) * 100);
-              return (
-                <div key={t.day} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, gap: '6px' }}>
-                  <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--color-primary-navy)' }}>
-                    {t.count}
-                  </span>
-                  <div
-                    style={{
-                      width: '28px',
-                      height: `${heightPercent}%`,
-                      backgroundColor: 'var(--color-gov-blue)',
-                      borderRadius: '2px 2px 0 0',
-                      transition: 'height 0.3s ease'
-                    }}
-                    title={`${t.count} grievances on ${t.day}`}
-                  />
-                  <span style={{ fontSize: '0.6875rem', color: 'var(--color-text-muted)', marginTop: '4px' }}>
-                    {t.day}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+          {analyticsError ? (
+            <div role="alert" style={{ padding: '0.75rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '0.8125rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+              <span>{analyticsError}</span>
+              <Button size="sm" variant="secondary" onClick={loadAnalytics}>Retry</Button>
+            </div>
+          ) : analyticsLoading ? (
+            <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)', padding: '2rem 0' }}>Loading trend data...</div>
+          ) : trendDays.length === 0 ? (
+            <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)', padding: '2rem 0' }}>No grievance registrations recorded in this period.</div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', height: '170px', paddingTop: '1rem', borderBottom: '1px solid var(--color-border-light)', overflowX: 'auto', gap: '4px' }}>
+              {trendDays.slice(-14).map((t) => {
+                const heightPercent = Math.round(((t.count || 0) / maxDayCount) * 100);
+                return (
+                  <div key={t.date} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1, minWidth: '28px', gap: '6px' }}>
+                    <span style={{ fontSize: '0.6875rem', fontWeight: 700, color: 'var(--color-primary-navy)' }}>
+                      {t.count}
+                    </span>
+                    <div
+                      style={{
+                        width: '22px',
+                        height: `${heightPercent}%`,
+                        backgroundColor: 'var(--color-gov-blue)',
+                        borderRadius: '2px 2px 0 0',
+                        transition: 'height 0.3s ease'
+                      }}
+                      title={`${t.count} grievances on ${t.date} (UTC)`}
+                    />
+                    <span style={{ fontSize: '0.625rem', color: 'var(--color-text-muted)', marginTop: '4px' }}>
+                      {t.date.slice(5)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-            <span>7-Day Inflow: 65 Complaints</span>
-            <span style={{ color: 'var(--color-success-green)', fontWeight: 600 }}>SLA Intake Index: Normal</span>
+            <span>{trendRange.toUpperCase()} Inflow: {totalTrendInflow} Canonical Complaints</span>
+            <span style={{ color: 'var(--color-success-green)', fontWeight: 600 }}>Source: Live MongoDB Aggregation</span>
           </div>
         </div>
 
@@ -432,34 +470,47 @@ export const AuthorityDashboardPage = () => {
           </Button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
-          {wardData.map((w) => (
-            <div
-              key={w.ward}
-              style={{
-                backgroundColor: '#F8FAFC',
-                border: '1px solid var(--color-border)',
-                padding: '1rem',
-                borderRadius: '2px'
-              }}
-            >
-              <div style={{ fontWeight: 700, color: 'var(--color-primary-navy)', fontSize: '0.875rem', marginBottom: '0.35rem' }}>
-                {w.ward}
+        {analyticsError ? (
+          <div role="alert" style={{ padding: '0.75rem', backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '0.8125rem' }}>
+            {analyticsError}
+          </div>
+        ) : analyticsLoading ? (
+          <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>Loading ward analytics...</div>
+        ) : wardData.length === 0 ? (
+          <div style={{ fontSize: '0.8125rem', color: 'var(--color-text-secondary)' }}>No canonical ward records available in your scope.</div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+            {wardData.map((w) => (
+              <div
+                key={w.wardUid}
+                style={{
+                  backgroundColor: '#F8FAFC',
+                  border: '1px solid var(--color-border)',
+                  padding: '1rem',
+                  borderRadius: '2px'
+                }}
+              >
+                <div style={{ fontWeight: 700, color: 'var(--color-primary-navy)', fontSize: '0.875rem', marginBottom: '0.35rem' }}>
+                  {w.wardName}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginBottom: '0.5rem' }}>
+                  <span>Total: {w.totalReports}</span>
+                  <span style={{ color: 'var(--color-success-green)', fontWeight: 700 }}>Resolved: {w.resolvedReports}</span>
+                </div>
+                <div style={{ height: '6px', backgroundColor: '#E2E8F0', borderRadius: '3px', overflow: 'hidden', marginBottom: '0.35rem' }}>
+                  <div style={{ width: `${w.resolutionRate ?? 0}%`, height: '100%', backgroundColor: 'var(--color-success-green)' }} />
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-gov-blue)' }}>
+                  {w.resolutionRate !== null ? `${w.resolutionRate}% Resolution Rate` : '—'}
+                </div>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginBottom: '0.5rem' }}>
-                <span>Total: {w.total}</span>
-                <span style={{ color: 'var(--color-success-green)', fontWeight: 700 }}>Resolved: {w.resolved}</span>
-              </div>
-              <div style={{ height: '6px', backgroundColor: '#E2E8F0', borderRadius: '3px', overflow: 'hidden', marginBottom: '0.35rem' }}>
-                <div style={{ width: `${w.rate}%`, height: '100%', backgroundColor: 'var(--color-success-green)' }} />
-              </div>
-              <div style={{ textAlign: 'right', fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-gov-blue)' }}>
-                {w.rate}% Resolution Rate
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* Live SLA & Escalation Queue */}
+      <AuthoritySlaQueuePanel />
 
       {/* Section D: Recent Grievances Table */}
       <div

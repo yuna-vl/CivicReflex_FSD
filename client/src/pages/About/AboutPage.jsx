@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Breadcrumbs from '../../components/common/Breadcrumbs';
 import Card from '../../components/common/Card';
 import Table from '../../components/common/Table';
@@ -6,9 +6,73 @@ import Badge from '../../components/common/Badge';
 import Alert from '../../components/common/Alert';
 import Emblem from '../../components/common/Emblem';
 import { SLA_TARGETS } from '../../data/mockStatistics';
+import { apiRequest, IS_MOCK_MODE } from '../../lib/api';
 import { ShieldCheck, Target, Award, CheckCircle2 } from 'lucide-react';
 
+const FALLBACK_DIRECTORY_OFFICERS = [
+  { corporation: 'Central City Corporation', zone: 'Corporation-wide', officerName: 'Sri. Rajendra Cholan P, I.A.S.', designation: 'Commissioner', phone: '94485 73007', email: 'commissionerbccc@gmail.com' },
+  { corporation: 'Central City Corporation', zone: 'Zone 01', officerName: 'Suguna', designation: 'Chief Engineer', phone: '94806 83016', email: '' },
+  { corporation: 'Central City Corporation', zone: 'Zone 02', officerName: 'Vijayakumar Haridas', designation: 'Chief Engineer', phone: '94806 83059', email: '' },
+  { corporation: 'East City Corporation', zone: 'Corporation-wide', officerName: 'Sri. Ramesh D S, I.A.S.', designation: 'Commissioner', phone: '87627 08901', email: 'commissioner.becc@gmail.com' },
+  { corporation: 'East City Corporation', zone: 'Zone 01', officerName: 'M Lokesh', designation: 'Chief Engineer', phone: '94806 83176', email: '' },
+  { corporation: 'East City Corporation', zone: 'Zone 02', officerName: 'M Krishnamurthy', designation: 'Chief Engineer', phone: '94806 83822', email: '' },
+  { corporation: 'West City Corporation', zone: 'Corporation-wide', officerName: 'Dr. Rajendra K V, I.A.S.', designation: 'Commissioner', phone: '99722 46800', email: 'commissioner.bwcc@gmail.com' },
+  { corporation: 'West City Corporation', zone: 'Zone 01', officerName: 'Svayamprabha', designation: 'Chief Engineer', phone: '96321 84693', email: '' },
+  { corporation: 'West City Corporation', zone: 'Zone 02', officerName: 'G Vishvanath', designation: 'Chief Engineer', phone: '9480684268', email: '' },
+  { corporation: 'North City Corporation', zone: 'Corporation-wide', officerName: 'Sri. Pommala Sunil Kumar, I.A.S.', designation: 'Commissioner', phone: '94806 84949', email: 'bengalurunorthcitycorporation@gmail.com' },
+  { corporation: 'North City Corporation', zone: 'Zone 01', officerName: 'S P Ranganath', designation: 'Chief Engineer', phone: '94806 84473', email: '' },
+  { corporation: 'North City Corporation', zone: 'Zone 02', officerName: 'Yamuna', designation: 'Chief Engineer', phone: '94806 83126', email: '' },
+  { corporation: 'South City Corporation', zone: 'Corporation-wide', officerName: 'Sri. Ramesh K N I.A.S.', designation: 'Commissioner', phone: '94825 09549', email: 'comm.south.bga@gmail.comm' },
+  { corporation: 'South City Corporation', zone: 'Zone 01', officerName: 'Basavaraj Kabade', designation: 'Chief Engineer', phone: '97396 25025', email: '' },
+  { corporation: 'South City Corporation', zone: 'Zone 02', officerName: 'K V Ravi', designation: 'Chief Engineer', phone: '94806 83818', email: '' }
+];
+
 export const AboutPage = () => {
+  const [liveSlaRows, setLiveSlaRows] = useState(null);
+  const [slaError, setSlaError] = useState(false);
+  const [directoryOfficers, setDirectoryOfficers] = useState(FALLBACK_DIRECTORY_OFFICERS);
+  const [directoryNote, setDirectoryNote] = useState('Source snapshot: 08 Dec 2025 — current appointment not reverified');
+
+  useEffect(() => {
+    if (IS_MOCK_MODE) return undefined;
+    let active = true;
+    apiRequest('/reports/public-stats')
+      .then((data) => {
+        if (!active) return;
+        const t = data?.slaTargets;
+        if (t && typeof t.highSlaHours === 'number') {
+          setLiveSlaRows([
+            { department: 'Priority Redressal (Critical / High)', service: 'Urgent Safety & Infrastructure Hazards', timeline: `${t.highSlaHours} Hours` },
+            { department: 'Standard Municipal Works (Medium)', service: 'Roads, Drainage, Sanitation & Streetlights', timeline: `${t.mediumSlaHours} Hours` },
+            { department: 'Routine Maintenance (Low)', service: 'General Civic Upkeep & Non-Urgent Requests', timeline: `${t.lowSlaHours} Hours` },
+            { department: 'Executive Escalation', service: 'Automatic Admin Escalation After Breach', timeline: `${t.autoEscalationDays} Days` }
+          ]);
+        } else {
+          setSlaError(true);
+        }
+      })
+      .catch(() => {
+        if (active) setSlaError(true);
+      });
+
+    apiRequest('/stats/directory')
+      .then((data) => {
+        if (!active) return;
+        if (Array.isArray(data?.officers) && data.officers.length > 0) {
+          setDirectoryOfficers(data.officers);
+        }
+        if (data?.verificationNote) {
+          setDirectoryNote(data.verificationNote);
+        }
+      })
+      .catch(() => {
+        // Keep transcribed fallback directory if live endpoint is unreachable
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
   const slaColumns = [
     {
       header: 'Department / Wing',
@@ -31,19 +95,31 @@ export const AboutPage = () => {
     }
   ];
 
-  const wardOfficers = [
-    { ward: 'Ward 03', zone: 'Central Zone', engineer: 'Er. Sandeep Patil', post: 'Junior Engineer (Civil)', contact: 'pwd-w03@civicreflex.gov.in' },
-    { ward: 'Ward 08', zone: 'Central Zone', engineer: 'Dr. S. K. Mukherjee', post: 'Chief Sanitary Inspector', contact: 'sanitation-central@civicreflex.gov.in' },
-    { ward: 'Ward 11', zone: 'West Zone', engineer: 'Er. P. B. Patil', post: 'Sub-Divisional Officer (Drainage)', contact: 'drainage-w11@civicreflex.gov.in' },
-    { ward: 'Ward 14', zone: 'South Zone', engineer: 'Er. Rameshwar Rao', post: 'Executive Engineer (PWD)', contact: 'pwd-w14@civicreflex.gov.in' },
-    { ward: 'Ward 22', zone: 'North Zone', engineer: 'Er. Amitava Sen', post: 'Assistant Engineer (Electrical)', contact: 'electrical-north@civicreflex.gov.in' }
-  ];
-
   const officerColumns = [
-    { header: 'Ward & Zone', key: 'ward', render: (val, row) => <div><strong>{val}</strong> <span style={{ color: 'var(--color-text-secondary)', fontSize: '0.75rem' }}>({row.zone})</span></div> },
-    { header: 'Designated Officer', key: 'engineer', render: (val) => <span style={{ fontWeight: 600, color: 'var(--color-gov-blue)' }}>{val}</span> },
-    { header: 'Designation', key: 'post' },
-    { header: 'Official Contact', key: 'contact', render: (val) => <code style={{ fontSize: '0.8125rem' }}>{val}</code> }
+    {
+      header: 'Ward & Zone',
+      key: 'corporation',
+      render: (val, row) => (
+        <div>
+          <strong>{val}</strong>{' '}
+          <span style={{ color: 'var(--color-text-secondary)', fontSize: '0.75rem' }}>
+            ({row.zone}{typeof row.wardCount === 'number' && row.wardCount > 0 ? ` • ${row.wardCount} Wards` : ''})
+          </span>
+        </div>
+      )
+    },
+    { header: 'Designated Officer', key: 'officerName', render: (val) => <span style={{ fontWeight: 600, color: 'var(--color-gov-blue)' }}>{val}</span> },
+    { header: 'Designation', key: 'designation' },
+    {
+      header: 'Official Contact',
+      key: 'phone',
+      render: (val, row) => (
+        <div style={{ fontSize: '0.8125rem' }}>
+          {val && <div><code>{val}</code></div>}
+          {row.email && <div style={{ color: 'var(--color-text-secondary)' }}><code>{row.email}</code></div>}
+        </div>
+      )
+    }
   ];
 
   return (
@@ -51,11 +127,6 @@ export const AboutPage = () => {
       <Breadcrumbs items={[{ label: 'About Us' }]} />
 
       <div className="portal-container" style={{ paddingTop: '2rem' }}>
-        {/* Academic Prototype Notice */}
-        <Alert type="info" title="Academic Full Stack Development Project Architecture">
-          CivicReflex is developed as a comprehensive MERN-stack academic capstone project. In this initial frontend foundation phase, all portal data is driven by client-side state and structured local registers.
-        </Alert>
-
         {/* Institutional Mission Header */}
         <div
           style={{
@@ -128,18 +199,31 @@ export const AboutPage = () => {
           <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', marginBottom: '1rem' }}>
             The following timeframes are statutory Citizen Charter commitments. Unresolved grievances automatically escalate through the municipal hierarchy upon SLA breach.
           </p>
-          <Table columns={slaColumns} data={SLA_TARGETS} caption="Citizen Charter SLAs" />
+          {IS_MOCK_MODE ? (
+            <Table columns={slaColumns} data={SLA_TARGETS} caption="Citizen Charter SLAs" />
+          ) : slaError ? (
+            <Alert type="info" title="SLA Benchmarks Unavailable">
+              Live Citizen Charter SLA thresholds could not be retrieved from the server right now.
+            </Alert>
+          ) : liveSlaRows ? (
+            <Table columns={slaColumns} data={liveSlaRows} caption="Live Citizen Charter SLAs" />
+          ) : (
+            <div style={{ padding: '1rem', border: '1px solid var(--color-border)', backgroundColor: '#FFFFFF' }}>
+              Loading SLA benchmarks...
+            </div>
+          )}
         </section>
 
         {/* Ward & Field Engineer Directory */}
         <section id="directory" style={{ marginBottom: '2.5rem' }}>
           <div className="section-heading">
-            <span>Ward Engineers & Nodal Officers Directory (Sample Register)</span>
+            <span>Ward Engineers & Nodal Officers Directory</span>
+            <Badge variant="neutral">{directoryNote}</Badge>
           </div>
           <p style={{ fontSize: '0.875rem', color: 'var(--color-text-secondary)', marginBottom: '1rem' }}>
-            Designated engineers responsible for on-ground verification and contractor supervision across municipal wards.
+            Designated Chief Engineers and City Corporation Commissioners responsible for municipal zones and wards across Greater Bengaluru Authority (GBA).
           </p>
-          <Table columns={officerColumns} data={wardOfficers} caption="Ward Officers Directory" />
+          <Table columns={officerColumns} data={directoryOfficers} caption="Ward Officers Directory" />
         </section>
       </div>
     </div>

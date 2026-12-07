@@ -28,17 +28,13 @@ require('../../config/env');
 
 const { Worker } = require('bullmq');
 const {
-  enqueueClassification,
   enqueueDuplicateCheck,
-  enqueueSlaCheck,
   enqueueNotification,
-  classificationQueue,
   duplicateDetectionQueue,
   slaQueue,
   notificationsQueue,
   deadLetterQueue,
-  listDeadLetterJobs,
-  replayDeadLetterJob
+  listDeadLetterJobs
 } = require('./index');
 const { redisConnection } = require('./redisConnection');
 const logger = require('../../config/logger').child({ module: 'smoke-test' });
@@ -76,10 +72,8 @@ function watchQueue(queue, label) {
   logger.info('Make sure the worker process is running in another terminal.');
 
   // 1. Enqueue normal jobs
-  const [jClass, jDup, jSla, jNotif] = await Promise.all([
-    enqueueClassification(FAKE_REPORT_ID, { jobId: `smoke:classify:${Date.now()}` }),
+  const [jDup, jNotif] = await Promise.all([
     enqueueDuplicateCheck(FAKE_REPORT_ID, { jobId: `smoke:dup:${Date.now()}` }),
-    enqueueSlaCheck(FAKE_REPORT_ID, 0, { jobId: `smoke:sla:${Date.now()}` }),
     enqueueNotification(
       { type: 'email', userId: 'USER-001', reportId: FAKE_REPORT_ID },
       { jobId: `smoke:notif:${Date.now()}` }
@@ -88,19 +82,14 @@ function watchQueue(queue, label) {
 
   logger.info(
     {
-      classification: jClass.id,
       duplicateDetection: jDup.id,
-      sla: jSla.id,
       notification: jNotif.id
     },
     'Normal jobs enqueued'
   );
 
-  // 2. Enqueue a poison-pill job on the classification queue.
-  //    We inject it directly with a custom processor that always throws,
-  //    so we need a temporary Worker that overrides the processor for this job.
-  //    The job name is 'smoke-poison' so our temp worker can target it.
-  const poisonJob = await classificationQueue.add(
+  // 2. Enqueue a poison-pill job on the duplicate-detection queue.
+  const poisonJob = await duplicateDetectionQueue.add(
     'smoke-poison',
     { reportId: POISON_REPORT_ID },
     {
@@ -113,7 +102,7 @@ function watchQueue(queue, label) {
 
   // 3. Spin up a temporary poison-pill processor
   const poisonWorker = new Worker(
-    'classification',
+    'duplicate-detection',
     async (job) => {
       if (job.name === 'smoke-poison') {
         logger.warn(
@@ -157,7 +146,6 @@ function watchQueue(queue, label) {
 
   // 4. Watch all queues for events
   [
-    [classificationQueue, 'classification'],
     [duplicateDetectionQueue, 'duplicate-detection'],
     [slaQueue, 'sla'],
     [notificationsQueue, 'notifications'],
@@ -175,7 +163,6 @@ function watchQueue(queue, label) {
   async function cleanup() {
     await poisonWorker.close();
     await Promise.all([
-      classificationQueue.close(),
       duplicateDetectionQueue.close(),
       slaQueue.close(),
       notificationsQueue.close(),

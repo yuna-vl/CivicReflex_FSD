@@ -43,9 +43,10 @@ export const AdminUsersPage = () => {
   const [newUserData, setNewUserData] = useState({
     name: '',
     email: '',
+    password: '',
     role: 'citizen',
     phone: '',
-    ward: 'Ward 14 (South Zone)',
+    ward: 'Unassigned',
     department: 'General Administration',
     designation: ''
   });
@@ -85,18 +86,21 @@ export const AdminUsersPage = () => {
   }, [usersList, roleFilter, statusFilter, searchQuery, sortBy]);
 
   // Handle Suspension / Reinstatement Submission
-  const handleConfirmSuspension = (e) => {
+  const handleConfirmSuspension = async (e) => {
     e.preventDefault();
     if (!suspensionModalUser) return;
 
     const isSuspending = suspensionModalUser.accountStatus !== 'Suspended';
     if (isSuspending && !suspensionReason.trim()) {
-      alert('Please specify an official reason for suspending this user account.');
+      setActionFeedback({
+        type: 'alert',
+        message: 'Please specify an official reason for suspending this user account.'
+      });
       return;
     }
 
-    const res = toggleUserSuspension(suspensionModalUser.id, suspensionReason, currentAdmin);
-    if (res.success) {
+    const res = await toggleUserSuspension(suspensionModalUser.id, suspensionReason, currentAdmin);
+    if (res?.success) {
       setActionFeedback({
         type: 'success',
         message: `User ${suspensionModalUser.name} (${suspensionModalUser.id}) has been successfully ${res.status === 'Suspended' ? 'suspended' : 'reinstated'}.`
@@ -107,33 +111,45 @@ export const AdminUsersPage = () => {
         setSelectedUser(res.user);
       }
     } else {
-      alert(res.error);
+      setActionFeedback({
+        type: 'alert',
+        message: res?.error || 'Failed to update user account status.'
+      });
     }
   };
 
   // Handle New User Creation
-  const handleCreateUserSubmit = (e) => {
+  const handleCreateUserSubmit = async (e) => {
     e.preventDefault();
-    if (!newUserData.name || !newUserData.email) {
-      alert('Name and Email are mandatory.');
+    if (!newUserData.name || !newUserData.email || !newUserData.password) {
+      setActionFeedback({
+        type: 'alert',
+        message: 'Name, Email, and Password (minimum 8 characters) are mandatory.'
+      });
       return;
     }
 
-    const res = createUser(newUserData, currentAdmin);
-    if (res.success) {
+    const res = await createUser(newUserData, currentAdmin);
+    if (res?.success) {
       setActionFeedback({
         type: 'success',
-        message: `New demonstration account created for ${newUserData.name} (${newUserData.email}).`
+        message: `New user account created for ${newUserData.name} (${newUserData.email}).`
       });
       setAddUserModalOpen(false);
       setNewUserData({
         name: '',
         email: '',
+        password: '',
         role: 'citizen',
         phone: '',
-        ward: 'Ward 14 (South Zone)',
+        ward: 'Unassigned',
         department: 'General Administration',
         designation: ''
+      });
+    } else {
+      setActionFeedback({
+        type: 'alert',
+        message: res?.error || 'Failed to create user account.'
       });
     }
   };
@@ -744,7 +760,7 @@ export const AdminUsersPage = () => {
               }}
             >
               <h3 style={{ margin: 0, fontSize: '1rem', fontFamily: 'var(--font-serif)' }}>
-                Add New Demonstration User Account
+                Add New User Account
               </h3>
               <button
                 type="button"
@@ -797,6 +813,20 @@ export const AdminUsersPage = () => {
                   </div>
                 </div>
 
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-password">Initial Password <span className="required">*</span></label>
+                  <input
+                    id="new-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    className="form-control"
+                    placeholder="Minimum 8 characters"
+                    value={newUserData.password}
+                    onChange={(e) => setNewUserData({ ...newUserData, password: e.target.value })}
+                  />
+                </div>
+
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                   <div className="form-group">
                     <label className="form-label" htmlFor="new-role">Role <span className="required">*</span></label>
@@ -819,7 +849,7 @@ export const AdminUsersPage = () => {
                       id="new-ward"
                       type="text"
                       className="form-control"
-                      placeholder="e.g. Ward 14 (South Zone)"
+                      placeholder="e.g. GBA-1-001 or Unassigned"
                       value={newUserData.ward}
                       onChange={(e) => setNewUserData({ ...newUserData, ward: e.target.value })}
                     />

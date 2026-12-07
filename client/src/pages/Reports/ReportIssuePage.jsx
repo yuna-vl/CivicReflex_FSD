@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Breadcrumbs from '../../components/common/Breadcrumbs';
 import Card from '../../components/common/Card';
 import Button from '../../components/common/Button';
@@ -8,6 +8,7 @@ import Alert from '../../components/common/Alert';
 import { VoiceInput } from '../../components/common/VoiceInput';
 import { CategoryPicker } from '../../components/common/CategoryPicker';
 import { useReports } from '../../hooks/useReports';
+import { useAuth } from '../../hooks/useAuth';
 import {
   AlertCircle,
   Camera,
@@ -16,51 +17,167 @@ import {
   ShieldCheck,
   LayoutDashboard,
   Search,
-  MapPin
+  MapPin,
+  Trash2
 } from 'lucide-react';
 import CoordinatePicker from '../../components/map/CoordinatePicker';
-import { compressImageFileToDataUrl, validatePhotoValueForApi } from '../../lib/imageUtils';
-import { CIVIC_CATEGORIES } from '../../data/mockReports';
-import { queueReport, flushQueue } from '../../utils/offlineQueue';
+import {
+  compressImageFileToDataUrl,
+  readVideoFileToDataUrl,
+  validateMediaItemForApi
+} from '../../lib/imageUtils';
+import { useCategories } from '../../hooks/useCategories';
+import {
+  queueReport,
+  flushQueue,
+  getAttentionQueuedReports,
+  removeQueuedReport,
+  updateQueuedReport,
+  OFFLINE_QUEUE_EVENT
+} from '../../utils/offlineQueue';
+import DuplicateCandidatesNotice from '../../components/common/DuplicateCandidatesNotice';
+import { findDuplicateCandidates } from '../../lib/phase4Api';
+const REPORT_DRAFT_STORAGE_KEY = 'civicreflex_report_draft_v1';
+
+const createDefaultFormData = (user) => ({
+  category: 'roads',
+  subcategory: 'Pothole Repair',
+  title: '',
+  description: '',
+  landmark: '',
+  severity: 'Medium',
+  citizenName: user?.name || '',
+  citizenPhone: user?.phone || '',
+  latitude: '',
+  longitude: ''
+});
+
+const readSavedReportDraft = () => {
+  try {
+    const raw = localStorage.getItem(REPORT_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
 export const ReportIssuePage = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
-  const { submitReport, currentUser, isMockMode } = useReports();
+  const { submitReport, detectWardByGps, currentUser, isMockMode } = useReports();
+  const { isAuthenticated } = useAuth();
+  const { categories: liveCategories, loading: categoriesLoading, error: categoriesError, reload: reloadCategories } = useCategories();
+  const [editingQueueId, setEditingQueueId] = useState(null);
+  const [attentionReports, setAttentionReports] = useState(() => getAttentionQueuedReports());
 
-  // Form State
-  const [formData, setFormData] = useState({
-    category: 'roads',
-    subcategory: 'Pothole Repair',
-    title: '',
-    description: '',
-    ward: 'Ward 14 (South Zone)',
-    landmark: '',
-    severity: 'Medium',
-    citizenName: currentUser?.name || 'Aarav Sharma',
-    citizenPhone: currentUser?.phone || '9876544821',
-    latitude: '',
-    longitude: ''
+  // Form State (initialized from saved draft so accidental navigation does not lose entries)
+  const [formData, setFormData] = useState(() => {
+    const saved = readSavedReportDraft();
+    const defaults = createDefaultFormData(currentUser);
+    if (saved?.formData && typeof saved.formData === 'object') {
+      return {
+        ...defaults,
+        ...saved.formData,
+        citizenName: saved.formData.citizenName || defaults.citizenName,
+        citizenPhone: saved.formData.citizenPhone || defaults.citizenPhone
+      };
+    }
+    return defaults;
   });
+
+  const [wardDetection, setWardDetection] = useState({
+    status: 'idle',
+    ward: null,
+    message: ''
+  });
+  const [wardConfirmed, setWardConfirmed] = useState(false);
 
   const [showMapPicker, setShowMapPicker] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const [photoPreview, setPhotoPreview] = useState(null);
+  const [mediaItems, setMediaItems] = useState(() => {
+    const saved = readSavedReportDraft();
+    if (Array.isArray(saved?.mediaItems)) return saved.mediaItems;
+    if (typeof saved?.photoPreview === 'string' && saved.photoPreview) {
+      return [{ id: 'draft-1', url: saved.photoPreview, type: 'image', name: 'Attached image' }];
+    }
+    return [];
+  });
+  const [mediaUrlInput, setMediaUrlInput] = useState('');
+  const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+  const photoInputRef = useRef(null);
   const [draftKey, setDraftKey] = useState(() => `cr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const [offlineSaved, setOfflineSaved] = useState(false);
 
-// Send saved offline reports when the connection returns
+// Automatically persist draft across accidental navigation or page reloads
 useEffect(() => {
+  try {
+    localStorage.setItem(
+      REPORT_DRAFT_STORAGE_KEY,
+      JSON.stringify({ formData, mediaItems })
+    );
+  } catch {
+    // Ignore storage quota errors (e.g., large video clips)
+    try {
+      localStorage.setItem(
+        REPORT_DRAFT_STORAGE_KEY,
+        JSON.stringify({ formData })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}, [formData, mediaItems]);
+
+// Send saved offline reports when the connection returns & track items needing review
+useEffect(() => {
+  const syncAttention = () => setAttentionReports(getAttentionQueuedReports());
   const sendQueued = () => {
-    flushQueue(async (item) => {
-      submitReport(item);
-    });
+    flushQueue(async (item) => submitReport(item)).finally(syncAttention);
   };
+  syncAttention();
   sendQueued();
   window.addEventListener('online', sendQueued);
-  return () => window.removeEventListener('online', sendQueued);
+  window.addEventListener(OFFLINE_QUEUE_EVENT, syncAttention);
+  return () => {
+    window.removeEventListener('online', sendQueued);
+    window.removeEventListener(OFFLINE_QUEUE_EVENT, syncAttention);
+  };
 }, [submitReport]);
+
+// Load queued invalid report into form when ?editQueued=<queueId> is present
+useEffect(() => {
+  const targetId = searchParams.get('editQueued');
+  if (!targetId) return;
+  const match = getAttentionQueuedReports().find((item) => item.queueId === targetId);
+  if (!match) return;
+  const p = match.payload || {};
+  setEditingQueueId(match.queueId);
+  setFormData((prev) => ({
+    ...prev,
+    category: p.category || prev.category,
+    subcategory: p.subcategory || prev.subcategory,
+    title: p.title || '',
+    description: p.description || '',
+    landmark: p.landmark || '',
+    severity: p.severity || 'Medium',
+    citizenName: p.citizenName || prev.citizenName,
+    citizenPhone: p.citizenPhone || prev.citizenPhone,
+    latitude: p.latitude ?? '',
+    longitude: p.longitude ?? ''
+  }));
+  if (Array.isArray(p.media)) {
+    setMediaItems(p.media.map((m, idx) => ({ ...m, id: m.id || `queued-${idx}` })));
+  }
+  if (match.idempotencyKey) {
+    setDraftKey(match.idempotencyKey);
+  }
+  setSubmitError(match.lastError || 'Please review and fix this saved report before resubmitting.');
+}, [searchParams]);
   const subcategories = {
     roads: ['Pothole Repair', 'Damaged Footpath Slab', 'Road Resurfacing Needed', 'Missing Manhole Cover'],
     sanitation: ['Garbage Dump Clearance', 'Secondary Bin Overflow', 'Dead Animal Removal', 'Debris Dumping'],
@@ -79,17 +196,241 @@ useEffect(() => {
     }));
   };
 
-  const handlePhotoUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const MAX_MEDIA_ITEMS = 6;
+
+  const processMediaFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0) return;
+
+    const remainingSlots = MAX_MEDIA_ITEMS - mediaItems.length;
+    if (remainingSlots <= 0) {
+      setSubmitError(`You can attach up to ${MAX_MEDIA_ITEMS} photos/videos per report.`);
+      return;
+    }
+
+    const toProcess = files.slice(0, remainingSlots);
     setSubmitError('');
-    try {
-      const compressedDataUrl = await compressImageFileToDataUrl(file);
-      setPhotoPreview(compressedDataUrl);
-    } catch (err) {
-      setSubmitError(err?.message || 'Unable to process selected image.');
+    const added = [];
+    const errors = [];
+
+    for (const file of toProcess) {
+      const mime = String(file.type || '');
+      try {
+        if (mime.startsWith('image/')) {
+          const url = await compressImageFileToDataUrl(file);
+          added.push({
+            id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            url,
+            type: 'image',
+            name: file.name || 'Pasted image'
+          });
+        } else if (mime.startsWith('video/')) {
+          const url = await readVideoFileToDataUrl(file);
+          added.push({
+            id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            url,
+            type: 'video',
+            name: file.name || 'Video clip'
+          });
+        } else {
+          errors.push(`Unsupported file type: ${file.name || mime || 'unknown'}`);
+        }
+      } catch (err) {
+        errors.push(err?.message || `Unable to process ${file.name || 'media file'}.`);
+      }
+    }
+
+    if (added.length > 0) {
+      setMediaItems((prev) => [...prev, ...added].slice(0, MAX_MEDIA_ITEMS));
+    }
+    if (files.length > remainingSlots) {
+      errors.push(`Only ${MAX_MEDIA_ITEMS} total attachments are allowed.`);
+    }
+    if (errors.length > 0) {
+      setSubmitError(errors[0]);
     }
   };
+
+  const handlePhotoUpload = async (e) => {
+    await processMediaFiles(e.target.files);
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveMediaItem = (id) => {
+    setMediaItems((prev) => prev.filter((item) => item.id !== id));
+    setSubmitError('');
+  };
+
+  const handleClearAllMedia = () => {
+    setMediaItems([]);
+    setMediaUrlInput('');
+    setSubmitError('');
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+    }
+  };
+
+  const handleAddMediaUrl = () => {
+    const trimmed = mediaUrlInput.trim();
+    if (!trimmed) return;
+    if (mediaItems.length >= MAX_MEDIA_ITEMS) {
+      setSubmitError(`You can attach up to ${MAX_MEDIA_ITEMS} photos/videos per report.`);
+      return;
+    }
+    const isVideoUrl = /\.(mp4|webm|mov|m4v|ogg)(\?.*)?$/i.test(trimmed);
+    const candidate = {
+      id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      url: trimmed,
+      type: isVideoUrl ? 'video' : 'image',
+      name: isVideoUrl ? 'External video URL' : 'External image URL'
+    };
+    try {
+      validateMediaItemForApi(candidate);
+      setSubmitError('');
+      setMediaItems((prev) => [...prev, candidate]);
+      setMediaUrlInput('');
+    } catch (err) {
+      setSubmitError(err?.message || 'Please enter a valid http(s) media URL.');
+    }
+  };
+
+  const handlePhotoPaste = async (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const mediaFiles = items
+      .filter((item) => item.type && (item.type.startsWith('image/') || item.type.startsWith('video/')))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+
+    if (mediaFiles.length > 0) {
+      e.preventDefault();
+      await processMediaFiles(mediaFiles);
+      return;
+    }
+
+    const pastedFiles = Array.from(e.clipboardData?.files || []).filter(
+      (f) => f.type?.startsWith('image/') || f.type?.startsWith('video/')
+    );
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      await processMediaFiles(pastedFiles);
+    }
+  };
+
+  const handlePhotoDrop = async (e) => {
+    e.preventDefault();
+    setIsDraggingPhoto(false);
+    await processMediaFiles(e.dataTransfer?.files);
+  };
+
+  useEffect(() => {
+    const lat = Number(formData.latitude);
+    const lng = Number(formData.longitude);
+    const hasCoords =
+      formData.latitude !== '' &&
+      formData.longitude !== '' &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180;
+
+    if (!hasCoords) {
+      setWardDetection({ status: 'idle', ward: null, message: '' });
+      setWardConfirmed(false);
+      return;
+    }
+
+    let cancelled = false;
+    setWardDetection((prev) => ({ ...prev, status: 'loading' }));
+    const timer = setTimeout(async () => {
+      const res = await detectWardByGps(lat, lng);
+      if (cancelled) return;
+      if (res?.wardAssignmentStatus === 'assigned' && res?.wardUid) {
+        setWardDetection({ status: 'assigned', ward: res, message: '' });
+        setWardConfirmed(true);
+      } else if (res?.wardAssignmentStatus === 'ambiguous') {
+        setWardDetection({
+          status: 'ambiguous',
+          ward: null,
+          message: res?.message || 'Coordinates lie on an ambiguous ward boundary; report will be routed as Unassigned.'
+        });
+        setWardConfirmed(false);
+      } else {
+        setWardDetection({
+          status: 'unassigned',
+          ward: null,
+          message: res?.message || 'Coordinates fall outside Greater Bengaluru Authority (GBA) boundaries; report will be logged as Unassigned.'
+        });
+        setWardConfirmed(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.latitude, formData.longitude, detectWardByGps]);
+
+  const [duplicateCheck, setDuplicateCheck] = useState({
+    loading: false,
+    error: false,
+    enabled: true,
+    candidates: []
+  });
+
+  useEffect(() => {
+    const lat = Number(formData.latitude);
+    const lng = Number(formData.longitude);
+    const hasCoords =
+      isAuthenticated &&
+      formData.latitude !== '' &&
+      formData.longitude !== '' &&
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Boolean(formData.category);
+
+    if (!hasCoords) {
+      setDuplicateCheck({ loading: false, error: false, enabled: true, candidates: [] });
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setDuplicateCheck((prev) => ({ ...prev, loading: true, error: false }));
+      try {
+        const res = await findDuplicateCandidates({
+          longitude: lng,
+          latitude: lat,
+          category: formData.category
+        });
+        if (!cancelled) {
+          setDuplicateCheck({
+            loading: false,
+            error: false,
+            enabled: res?.enabled !== false,
+            candidates: Array.isArray(res?.candidates) ? res.candidates : []
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setDuplicateCheck({
+            loading: false,
+            error: true,
+            enabled: true,
+            candidates: []
+          });
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [formData.latitude, formData.longitude, formData.category, isAuthenticated]);
 
   const handleUseBrowserGps = () => {
     if (!navigator?.geolocation) {
@@ -121,18 +462,21 @@ useEffect(() => {
       Number.isFinite(Number(formData.latitude)) &&
       Number.isFinite(Number(formData.longitude));
 
-    const validatedPhoto = photoPreview ? validatePhotoValueForApi(photoPreview) : null;
+    const validatedMedia = mediaItems
+      .map((item) => validateMediaItemForApi(item))
+      .filter(Boolean);
+    const firstImage = validatedMedia.find((m) => m.type === 'image');
     const payload = {
       category: formData.category,
       subcategory: formData.subcategory,
       title: formData.title,
       description: formData.description,
-      ward: formData.ward,
       landmark: formData.landmark,
       severity: formData.severity,
       citizenName: formData.citizenName,
       citizenPhone: formData.citizenPhone,
-      photoUrl: validatedPhoto,
+      photoUrl: firstImage?.url || null,
+      media: validatedMedia,
       idempotencyKey: draftKey,
       ...(hasCoords
         ? {
@@ -146,8 +490,15 @@ useEffect(() => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       queueReport(payload);
       setOfflineSaved(true);
-      setFormData((prev) => ({ ...prev, title: '', description: '', landmark: '' }));
-      setPhotoPreview(null);
+      try {
+        localStorage.removeItem(REPORT_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setFormData(createDefaultFormData(currentUser));
+      setMediaItems([]);
+      setMediaUrlInput('');
+      if (photoInputRef.current) photoInputRef.current.value = '';
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -157,12 +508,42 @@ useEffect(() => {
 
     try {
       const result = await submitReport(payload);
+      if (editingQueueId) {
+        removeQueuedReport(editingQueueId);
+        setEditingQueueId(null);
+        searchParams.delete('editQueued');
+        setSearchParams(searchParams, { replace: true });
+      }
       setSubmittedTicket(result.ticket);
+      try {
+        localStorage.removeItem(REPORT_DRAFT_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      setFormData(createDefaultFormData(currentUser));
+      setMediaItems([]);
+      setMediaUrlInput('');
+      if (photoInputRef.current) photoInputRef.current.value = '';
       setDraftKey(`cr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       setOfflineSaved(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      setSubmitError(err?.message || 'Unable to submit grievance report.');
+      const isTransientNetwork =
+        err?.status === 0 ||
+        err?.status === 408 ||
+        (typeof navigator !== 'undefined' && !navigator.onLine);
+      if (isTransientNetwork) {
+        if (editingQueueId) {
+          updateQueuedReport(editingQueueId, payload);
+        } else {
+          queueReport(payload);
+        }
+        setOfflineSaved(true);
+        setSubmitError('');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        setSubmitError(err?.message || 'Unable to submit grievance report.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -173,15 +554,80 @@ useEffect(() => {
       <Breadcrumbs items={[{ label: t('nav.services'), to: '/services' }, { label: t('nav.report') }]} />
 
       <div className="portal-container" style={{ paddingTop: '2rem' }}>
-        {/* State Sync Notice */}
-        <Alert type="info" title={isMockMode ? 'Shared Frontend State Integration Active (Simulation Mode)' : 'Connected to Live CivicReflex Backend API'}>
-          Submissions automatically synchronize across your <strong>Citizen Dashboard</strong>, <strong>Complaint History</strong>, <strong>Blind Spots Map</strong>, and the <strong>Tracking Engine</strong>.
-        </Alert>
         {offlineSaved && (
   <Alert type="info" title="Saved Offline">
     You are offline. Your report is saved on this device and will be sent automatically when you reconnect.
   </Alert>
 )}
+        {attentionReports.length > 0 && (
+          <Alert type="warning" title={`${attentionReports.length} Saved Offline Report(s) Need Review`}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.35rem' }}>
+              {attentionReports.map((item) => (
+                <div
+                  key={item.queueId}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.5rem',
+                    padding: '0.5rem 0.75rem',
+                    background: '#FFFFFF',
+                    border: '1px solid #F59E0B',
+                    borderRadius: '4px'
+                  }}
+                >
+                  <div>
+                    <strong>{item.payload?.title || item.payload?.category || 'Saved Report'}</strong>
+                    <div style={{ fontSize: '0.8rem', color: '#92400E' }}>
+                      {item.lastError || 'Validation failed — please review and resubmit.'}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => navigate(`/report?editQueued=${encodeURIComponent(item.queueId)}`)}
+                    >
+                      Load & Fix
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => removeQueuedReport(item.queueId)}
+                    >
+                      Discard
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Alert>
+        )}
+
+        {!isMockMode && !isAuthenticated && (
+          <Alert type="warning" title="Sign In Required to Submit Grievance">
+            You are browsing as a guest. Please{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/login?redirect=/report')}
+              style={{ background: 'none', border: 'none', color: 'var(--color-gov-blue)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
+            >
+              sign in
+            </button>{' '}
+            or{' '}
+            <button
+              type="button"
+              onClick={() => navigate('/register')}
+              style={{ background: 'none', border: 'none', color: 'var(--color-gov-blue)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
+            >
+              register a citizen account
+            </button>{' '}
+            before submitting a report.
+          </Alert>
+        )}
 
         {submitError && (
           <div style={{ marginTop: '1rem' }}>
@@ -312,11 +758,24 @@ useEffect(() => {
                     <label className="form-label">
                       {t('report.category')} <span className="required">*</span>
                     </label>
-                    <CategoryPicker
-                      categories={CIVIC_CATEGORIES.map((c) => ({ key: c.id, label: c.name }))}
-                      value={formData.category}
-                      onChange={(value) => handleInputChange({ target: { name: 'category', value } })}
-                    />
+                    {categoriesLoading ? (
+                      <div style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>Loading categories...</div>
+                    ) : categoriesError ? (
+                      <Alert type="warning" title="Categories Unavailable">
+                        {categoriesError}{' '}
+                        <Button type="button" variant="secondary" size="sm" onClick={reloadCategories} style={{ marginLeft: '0.5rem' }}>
+                          Retry
+                        </Button>
+                      </Alert>
+                    ) : liveCategories.length === 0 ? (
+                      <div style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>No active categories found.</div>
+                    ) : (
+                      <CategoryPicker
+                        categories={liveCategories.map((c) => ({ key: c.key || c.name, label: c.name }))}
+                        value={formData.category}
+                        onChange={(value) => handleInputChange({ target: { name: 'category', value } })}
+                      />
+                    )}
                   </div>
 
                   {/* Subcategory */}
@@ -357,32 +816,60 @@ useEffect(() => {
                     />
                   </div>
 
-                  {/* Ward and Zone Selection */}
+                  {/* Server-Authoritative GBA Ward Detection & Landmark */}
                   <div className="grid-2" style={{ gap: '1rem' }}>
                     <div className="form-group">
-                      <label className="form-label" htmlFor="ward-select">
-                        {t('report.ward')} <span className="required">*</span>
+                      <label className="form-label">
+                        GBA Ward &amp; Corporation (GPS-Derived)
                       </label>
-                      <select
-                        id="ward-select"
-                        name="ward"
-                        value={formData.ward}
-                        onChange={handleInputChange}
-                        className="form-control"
-                        required
+                      <div
+                        style={{
+                          padding: '0.625rem 0.75rem',
+                          borderRadius: '2px',
+                          border: `1px solid ${wardDetection.status === 'assigned' ? '#86EFAC' : 'var(--color-border)'}`,
+                          backgroundColor: wardDetection.status === 'assigned' ? '#F0FDF4' : '#F8FAFC',
+                          fontSize: '0.8125rem'
+                        }}
                       >
-                        <option value="Ward 03 (Central Zone)">Ward 03 (Central Zone)</option>
-                        <option value="Ward 08 (Central Zone)">Ward 08 (Central Zone)</option>
-                        <option value="Ward 11 (West Zone)">Ward 11 (West Zone)</option>
-                        <option value="Ward 14 (South Zone)">Ward 14 (South Zone)</option>
-                        <option value="Ward 22 (North Zone)">Ward 22 (North Zone)</option>
-                      </select>
+                        {wardDetection.status === 'loading' && (
+                          <span style={{ color: 'var(--color-text-muted)' }}>Detecting GBA ward from coordinates...</span>
+                        )}
+                        {wardDetection.status === 'idle' && (
+                          <span style={{ color: 'var(--color-text-muted)' }}>
+                            Use GPS or Pick on Map below to auto-detect your GBA ward. Without coordinates, status defaults to <strong>Unassigned</strong>.
+                          </span>
+                        )}
+                        {wardDetection.status === 'assigned' && wardDetection.ward && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                            <div style={{ fontWeight: 700, color: '#166534' }}>
+                              Ward #{wardDetection.ward.wardNo}: {wardDetection.ward.wardName}
+                              {wardDetection.ward.wardNameKn ? ` (${wardDetection.ward.wardNameKn})` : ''}
+                            </div>
+                            <div style={{ color: '#15803D', fontSize: '0.75rem' }}>
+                              {wardDetection.ward.corporationName} • {wardDetection.ward.division} • {wardDetection.ward.subdivision}
+                            </div>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.2rem', fontSize: '0.75rem', color: 'var(--color-primary-navy)', cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={wardConfirmed}
+                                onChange={(e) => setWardConfirmed(e.target.checked)}
+                              />
+                              Confirm detected GBA ward location
+                            </label>
+                          </div>
+                        )}
+                        {(wardDetection.status === 'unassigned' || wardDetection.status === 'ambiguous') && (
+                          <div style={{ color: '#92400E' }}>
+                            <strong>Unassigned:</strong> {wardDetection.message}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     <div className="form-group">
-                     <label className="form-label" htmlFor="landmark-input">
-  {t('report.landmark')} <span className="required">*</span>
-</label> 
+                      <label className="form-label" htmlFor="landmark-input">
+                        {t('report.landmark')} <span className="required">*</span>
+                      </label>
                       <input
                         id="landmark-input"
                         type="text"
@@ -450,7 +937,7 @@ useEffect(() => {
                       <CoordinatePicker
                         latitude={formData.latitude}
                         longitude={formData.longitude}
-                        ward={formData.ward}
+                        ward={wardDetection.ward?.wardName || 'Bengaluru'}
                         onChange={({ latitude, longitude }) =>
                           setFormData((prev) => ({
                             ...prev,
@@ -460,26 +947,61 @@ useEffect(() => {
                         }
                       />
                     )}
+
+                    <DuplicateCandidatesNotice
+                      loading={duplicateCheck.loading}
+                      error={duplicateCheck.error}
+                      enabled={duplicateCheck.enabled}
+                      candidates={duplicateCheck.candidates}
+                      hasCoordinates={
+                        isAuthenticated &&
+                        formData.latitude !== '' &&
+                        formData.longitude !== '' &&
+                        Number.isFinite(Number(formData.latitude)) &&
+                        Number.isFinite(Number(formData.longitude))
+                      }
+                    />
                   </div>
 
-                  {/* Photo Evidence Upload */}
+                  {/* Photo & Video Evidence Upload */}
                   <div className="form-group">
-                    <label className="form-label">
-                      {t('report.photo')}
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
+                      <label className="form-label" style={{ margin: 0 }}>
+                        {t('report.photo')} (Photos &amp; Videos — up to {MAX_MEDIA_ITEMS})
+                      </label>
+                      {mediaItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllMedia}
+                          style={{ background: 'none', border: 'none', color: '#B91C1C', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                        >
+                          Clear All ({mediaItems.length})
+                        </button>
+                      )}
+                    </div>
                     <div
+                      onPaste={handlePhotoPaste}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDraggingPhoto(true);
+                      }}
+                      onDragLeave={() => setIsDraggingPhoto(false)}
+                      onDrop={handlePhotoDrop}
                       style={{
-                        border: '2px dashed var(--color-border)',
+                        border: `2px dashed ${isDraggingPhoto ? 'var(--color-gov-blue)' : 'var(--color-border)'}`,
                         padding: '1.25rem',
                         textAlign: 'center',
-                        backgroundColor: '#FAFBFD',
-                        borderRadius: '2px'
+                        backgroundColor: isDraggingPhoto ? '#EFF6FF' : '#FAFBFD',
+                        borderRadius: '2px',
+                        transition: 'border-color 0.15s ease, background-color 0.15s ease'
                       }}
                     >
                       <input
+                        ref={photoInputRef}
                         type="file"
                         id="photo-upload"
-                        accept="image/*"
+                        accept="image/*,video/*"
+                        multiple
                         onChange={handlePhotoUpload}
                         style={{ display: 'none' }}
                       />
@@ -489,34 +1011,135 @@ useEffect(() => {
                       >
                         <Camera size={28} color="var(--color-gov-blue)" />
                         <span style={{ fontSize: '0.875rem', fontWeight: 600, color: 'var(--color-gov-blue)' }}>
-                          Click to select photo or drag image here
+                          Click to select photos/videos, drag files here, or paste copied images (Ctrl+V / Cmd+V)
                         </span>
                         <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                          Local photos are compressed to &le;60 KB for JSON API compatibility, or paste an image URL below
+                          Supports multiple photos (auto-compressed to &le;60 KB) and videos (MP4/WebM/MOV up to 4 MB), or add external URLs below
                         </span>
                       </label>
 
-                      <div style={{ marginTop: '0.75rem', textAlign: 'left' }}>
+                      <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                         <input
                           type="url"
                           className="form-control"
-                          value={photoPreview && !photoPreview.startsWith('data:') ? photoPreview : ''}
-                          onChange={(e) => {
-                            setSubmitError('');
-                            setPhotoPreview(e.target.value);
+                          value={mediaUrlInput}
+                          onPaste={handlePhotoPaste}
+                          onChange={(e) => setMediaUrlInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddMediaUrl();
+                            }
                           }}
-                          placeholder="Or paste photo URL (https://...)"
-                          style={{ fontSize: '0.8125rem' }}
+                          placeholder="Paste copied image here or add an image/video URL (https://...)"
+                          style={{ fontSize: '0.8125rem', flex: 1 }}
                         />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={handleAddMediaUrl}
+                          disabled={!mediaUrlInput.trim() || mediaItems.length >= MAX_MEDIA_ITEMS}
+                        >
+                          Add URL
+                        </Button>
                       </div>
 
-                      {photoPreview && (
-                        <div style={{ marginTop: '1rem' }}>
-                          <img
-                            src={photoPreview}
-                            alt="Selected evidence preview"
-                            style={{ maxHeight: '140px', borderRadius: '2px', border: '1px solid var(--color-border)' }}
-                          />
+                      {mediaItems.length > 0 && (
+                        <div
+                          style={{
+                            marginTop: '1rem',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                            gap: '0.75rem',
+                            textAlign: 'left'
+                          }}
+                        >
+                          {mediaItems.map((item) => (
+                            <div
+                              key={item.id}
+                              style={{
+                                position: 'relative',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: '2px',
+                                backgroundColor: '#FFFFFF',
+                                padding: '0.4rem',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '0.35rem'
+                              }}
+                            >
+                              {item.type === 'video' ? (
+                                <video
+                                  src={item.url}
+                                  controls
+                                  style={{ width: '100%', height: '115px', objectFit: 'cover', borderRadius: '2px', backgroundColor: '#0F172A' }}
+                                />
+                              ) : item.loadError ? (
+                                <div
+                                  style={{
+                                    height: '115px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    padding: '0.5rem',
+                                    backgroundColor: '#FEF2F2',
+                                    color: '#991B1B',
+                                    fontSize: '0.72rem',
+                                    textAlign: 'center'
+                                  }}
+                                >
+                                  Unable to preview URL
+                                </div>
+                              ) : (
+                                <img
+                                  src={item.url}
+                                  alt={item.name || 'Evidence preview'}
+                                  onError={() =>
+                                    setMediaItems((prev) =>
+                                      prev.map((m) => (m.id === item.id ? { ...m, loadError: true } : m))
+                                    )
+                                  }
+                                  style={{ width: '100%', height: '115px', objectFit: 'cover', borderRadius: '2px' }}
+                                />
+                              )}
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.25rem' }}>
+                                <span
+                                  style={{
+                                    fontSize: '0.7rem',
+                                    color: 'var(--color-text-muted)',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                  title={item.name}
+                                >
+                                  {item.type === 'video' ? 'Video' : 'Photo'}: {item.name || 'Attachment'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMediaItem(item.id)}
+                                  title="Remove attachment"
+                                  style={{
+                                    background: '#FEF2F2',
+                                    border: '1px solid #FECACA',
+                                    color: '#B91C1C',
+                                    borderRadius: '2px',
+                                    padding: '2px 5px',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '2px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 600
+                                  }}
+                                >
+                                  <Trash2 size={11} />
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -569,7 +1192,7 @@ useEffect(() => {
                   </div>
 
                   {/* Submit Button */}
-                  <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem' }}>
+                  <div style={{ marginTop: '1.5rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
                     <Button
                       variant="primary"
                       size="lg"
@@ -588,11 +1211,10 @@ useEffect(() => {
                           subcategory: 'Pothole Repair',
                           title: 'Hazardous deep crater pothole near junction causing traffic skid',
                           description: '1.5 meter wide crater formed during recent monsoon showers. Multiple two-wheelers observed losing balance.',
-                          ward: 'Ward 14 (South Zone)',
-                          landmark: 'Opposite State Bank ATM',
+                          landmark: 'Opposite State Bank ATM, Koramangala',
                           severity: 'High',
-                          citizenName: currentUser.name,
-                          citizenPhone: '9876544821',
+                          citizenName: currentUser?.name || '',
+                          citizenPhone: currentUser?.phone || '9876544821',
                           latitude: '12.9352',
                           longitude: '77.6245'
                         });
@@ -600,6 +1222,27 @@ useEffect(() => {
                     >
                       Fill Sample Form Data
                     </Button>
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      onClick={() => {
+                        try {
+                          localStorage.removeItem(REPORT_DRAFT_STORAGE_KEY);
+                        } catch {
+                          // Ignore storage errors
+                        }
+                        setFormData(createDefaultFormData(currentUser));
+                        setMediaItems([]);
+                        setMediaUrlInput('');
+                        setSubmitError('');
+                        if (photoInputRef.current) photoInputRef.current.value = '';
+                      }}
+                    >
+                      Clear Draft
+                    </Button>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                      Draft saved automatically
+                    </span>
                   </div>
                 </form>
               </Card.Body>

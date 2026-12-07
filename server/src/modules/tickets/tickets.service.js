@@ -11,10 +11,14 @@ const mongoose = require('mongoose');
 const Ticket = require('./ticket.model');
 const Report = require('../reports/report.model');
 const { checkTransition } = require('../../constants/ticketTransitions');
-const { calculateExpectedResolutionDate } = require('../../constants/sla');
+const { calculateExpectedResolutionDate, getSlaHours } = require('../../constants/sla');
+const { getEffectiveSlaSettings, computeInitialSlaFields } = require('../sla/sla.service');
 const ApiError = require('../../utils/ApiError');
 const { safeEmit } = require('../../utils/events'); // announces events
-const { logAudit } = require('../audit/audit.service');
+const { requireAudit, appendAuditInSession, runInAuditTransaction } = require('../audit/audit.service');
+const { enqueueOutboxEventInSession, deliverOutboxEventPostCommit } = require('../notifications/outbox.service');
+const { invalidateTickerCache } = require('../notices/notices.service');
+const logger = require('../../config/logger');
 
 // Cursor serialization helpers for Tickets
 const encodeTicketCursor = (item) => {
@@ -54,6 +58,18 @@ const TICKET_LIST_PROJECTION = {
   address: 1,
   submissionDate: 1,
   expectedResolutionDate: 1,
+  slaWindowStartAt: 1,
+  slaDurationHours: 1,
+  slaPausedAt: 1,
+  slaTotalPausedMs: 1,
+  slaWarnedAt: 1,
+  slaBreachedAt: 1,
+  escalationLevel: 1,
+  adminEscalatedAt: 1,
+  assignmentDeadlineAt: 1,
+  assignmentEscalatedAt: 1,
+  resolvedAt: 1,
+  reopenCount: 1,
   assignedOfficerId: 1,
   assignedAuthority: 1,
   priorityScore: 1,
@@ -82,10 +98,12 @@ const getTickets = async (queryParams) => {
   const limit = !isNaN(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 50) : 20;
 
   const filter = {};
-  if (currentStatus) filter.currentStatus = currentStatus;
-  if (ward) filter.ward = ward;
-  if (category) filter.category = category;
-  if (assignedOfficerId) filter.assignedOfficerId = assignedOfficerId;
+  if (typeof currentStatus === 'string' && currentStatus.trim()) filter.currentStatus = currentStatus.trim();
+  if (typeof ward === 'string' && ward.trim()) filter.ward = ward.trim();
+  if (typeof category === 'string' && category.trim()) filter.category = category.trim();
+  if (typeof assignedOfficerId === 'string' && assignedOfficerId.trim()) {
+    filter.assignedOfficerId = assignedOfficerId.trim();
+  }
 
   let queryFilter = filter;
   let useCursor = false;
@@ -192,7 +210,22 @@ const applyStatusChange = async (ticketOrNumber, newStatus, actor, note) => {
     throw new ApiError(403, `Field officer '${actor.name}' (${actor.id}) is not assigned to this ticket`);
   }
 
-  // TODO: check the citizen is the reporter once users exist
+  // 3b. Enforce citizen ownership: only the original reporter may confirm or reopen their ticket
+  if (actor.role === 'citizen') {
+    const linkedReport =
+      (Array.isArray(ticket.reportIds) && ticket.reportIds.length > 0
+        ? await Report.findOne({ reportId: { $in: ticket.reportIds } }, { createdBy: 1 }).lean()
+        : null) || (await Report.findOne({ ticketNumber }, { createdBy: 1 }).lean());
+
+    const creator = linkedReport?.createdBy ? String(linkedReport.createdBy).trim() : null;
+    const actorIds = [actor.id, actor.userObjectId].filter(Boolean).map((v) => String(v).trim());
+    if (!creator || !actorIds.includes(creator)) {
+      throw new ApiError(
+        403,
+        'Only the citizen who submitted this grievance is authorized to confirm or reopen this ticket'
+      );
+    }
+  }
 
   // 4. Update timeline stage based on the new status
   // Assigned -> "Assigned", In Progress -> "Execution", Resolved -> "Verification",
@@ -246,61 +279,195 @@ const applyStatusChange = async (ticketOrNumber, newStatus, actor, note) => {
     }
   }
 
+  // 4b. Compute SLA lifecycle updates (pause/resume, Resolved, Reopened)
+  const slaSet = {};
+  const slaPush = {};
+  let newReportSlaTarget = null;
+
+  if (newStatus === 'Clarification Requested' && !ticket.slaPausedAt) {
+    slaSet.slaPausedAt = now;
+  } else if (currentStatus === 'Clarification Requested' && ticket.slaPausedAt) {
+    const pausedDeltaMs = Math.max(0, now.getTime() - new Date(ticket.slaPausedAt).getTime());
+    slaSet.slaPausedAt = null;
+    slaSet.slaTotalPausedMs = (Number(ticket.slaTotalPausedMs) || 0) + pausedDeltaMs;
+    if (ticket.expectedResolutionDate) {
+      const shifted = new Date(new Date(ticket.expectedResolutionDate).getTime() + pausedDeltaMs);
+      slaSet.expectedResolutionDate = shifted;
+      newReportSlaTarget = shifted;
+    }
+    if (ticket.assignmentDeadlineAt && !ticket.assignmentEscalatedAt) {
+      slaSet.assignmentDeadlineAt = new Date(new Date(ticket.assignmentDeadlineAt).getTime() + pausedDeltaMs);
+    }
+  }
+
+  if (newStatus === 'Resolved') {
+    const effectiveDeadline = slaSet.expectedResolutionDate || ticket.expectedResolutionDate;
+    slaSet.resolvedAt = now;
+    slaSet.slaMetAt =
+      !ticket.slaBreachedAt && effectiveDeadline && now <= new Date(effectiveDeadline)
+        ? now
+        : null;
+  } else if (newStatus === 'Reopened - Under Investigation') {
+    const cycleNum = (Number(ticket.reopenCount) || 0) + 1;
+    slaPush.slaHistory = {
+      cycle: cycleNum,
+      urgencyLevel: ticket.urgencyLevel,
+      windowStartAt: ticket.slaWindowStartAt || ticket.submissionDate,
+      deadlineAt: ticket.expectedResolutionDate,
+      warnedAt: ticket.slaWarnedAt || null,
+      breachedAt: ticket.slaBreachedAt || null,
+      escalationLevel: ticket.escalationLevel ?? null,
+      resolvedAt: ticket.resolvedAt || null,
+      reopenedAt: now,
+      reason: note || 'Ticket reopened by citizen'
+    };
+
+    const settings = await getEffectiveSlaSettings();
+    const freshSla = computeInitialSlaFields(ticket.urgencyLevel || 'Medium', now, settings);
+    slaSet.reopenCount = cycleNum;
+    slaSet.slaWindowStartAt = freshSla.slaWindowStartAt;
+    slaSet.slaDurationHours = freshSla.slaDurationHours;
+    slaSet.expectedResolutionDate = freshSla.expectedResolutionDate;
+    slaSet.assignmentDeadlineAt = freshSla.assignmentDeadlineAt;
+    slaSet.slaWarnedAt = null;
+    slaSet.slaBreachedAt = null;
+    slaSet.slaMetAt = null;
+    slaSet.resolvedAt = null;
+    slaSet.escalationLevel = null;
+    slaSet.slaPausedAt = null;
+    slaSet.slaTotalPausedMs = 0;
+    newReportSlaTarget = freshSla.expectedResolutionDate;
+  }
+
   // 5. Atomic update ensuring optimistic locking (currentStatus must still match)
-  const updatedTicket = await Ticket.findOneAndUpdate(
-    {
-      ticketNumber,
-      currentStatus // Atomic concurrency lock
-    },
-    {
-      $set: {
-        currentStatus: newStatus,
-        timeline: updatedTimeline
-      }
-    },
-    { new: true }
-  );
-
-  if (!updatedTicket) {
-    throw new ApiError(409, 'Ticket status has been concurrently modified. Please reload and retry.');
+  const updateOps = {
+    $set: {
+      currentStatus: newStatus,
+      timeline: updatedTimeline,
+      ...slaSet
+    }
+  };
+  if (Object.keys(slaPush).length > 0) {
+    updateOps.$push = slaPush;
   }
 
-  // 6. Mirror status update and action onto all linked reports
-  if (updatedTicket.reportIds && updatedTicket.reportIds.length > 0) {
-    const actionMessage = note
-      ? `Ticket ${ticketNumber} status updated to ${newStatus} by ${actor.name} (${actor.role}): ${note}`
-      : `Ticket ${ticketNumber} status updated to ${newStatus} by ${actor.name} (${actor.role})`;
+  let statusOutboxKey = null;
 
-    await Report.updateMany(
-      { reportId: { $in: updatedTicket.reportIds } },
+  const updatedTicket = await runInAuditTransaction(async (session) => {
+    const updated = await Ticket.findOneAndUpdate(
       {
-        $set: { status: newStatus },
-        $push: {
-          actionsTaken: {
-            timestamp: now,
-            action: actionMessage
-          }
-        }
-      }
+        ticketNumber,
+        currentStatus // Atomic concurrency lock
+      },
+      updateOps,
+      { new: true, session }
     );
-  }
 
-  // Write audit trail entry
-  logAudit({
-    action: 'STATUS_CHANGED',
-    relatedRecord: ticketNumber,
-    user: `${actor.name} (${actor.id})`,
-    role: actor.role,
-    description: `Ticket status transitioned from ${currentStatus} to ${newStatus}${note ? ': ' + note : ''}`
+    if (!updated) {
+      throw new ApiError(409, 'Ticket status has been concurrently modified. Please reload and retry.');
+    }
+
+    // 6. Mirror status update and action onto all linked reports
+    if (updated.reportIds && updated.reportIds.length > 0) {
+      const actionMessage = note
+        ? `Ticket ${ticketNumber} status updated to ${newStatus} by ${actor.name} (${actor.role}): ${note}`
+        : `Ticket ${ticketNumber} status updated to ${newStatus} by ${actor.name} (${actor.role})`;
+
+      const reportSet = { status: newStatus };
+      if (newReportSlaTarget) {
+        reportSet.slaTargetDate = newReportSlaTarget;
+      }
+
+      await Report.updateMany(
+        { reportId: { $in: updated.reportIds } },
+        {
+          $set: reportSet,
+          $push: {
+            actionsTaken: {
+              timestamp: now,
+              action: actionMessage
+            }
+          }
+        },
+        { session }
+      );
+    }
+
+    // Write mandatory audit trail entry in the same transaction
+    await appendAuditInSession(session, {
+      action: 'STATUS_CHANGED',
+      relatedRecord: ticketNumber,
+      user: `${actor.name} (${actor.id})`,
+      role: actor.role,
+      description: `Ticket status transitioned from ${currentStatus} to ${newStatus}${note ? ': ' + note : ''}`
+    });
+
+    const stamp = now.toISOString();
+    let eventType = null;
+    const extra = {};
+
+    if (newStatus === 'Resolved') {
+      eventType = 'ticket_resolved';
+      statusOutboxKey = `ticket_resolved:${ticketNumber}:${stamp}`;
+    } else if (newStatus === 'Reopened - Under Investigation') {
+      eventType = 'ticket_reopened';
+      extra.reason = note;
+      statusOutboxKey = `ticket_reopened:${ticketNumber}:${stamp}`;
+    } else if (newStatus === 'Clarification Requested') {
+      eventType = 'clarification_requested';
+      extra.note = note;
+      statusOutboxKey = `clarification_requested:${ticketNumber}:${stamp}`;
+    } else if (currentStatus === 'Clarification Requested') {
+      eventType = 'clarification_received';
+      extra.oldStatus = currentStatus;
+      extra.newStatus = newStatus;
+      statusOutboxKey = `clarification_received:${ticketNumber}:${stamp}`;
+    } else if (newStatus !== 'Assigned') {
+      eventType = 'status_change';
+      extra.oldStatus = currentStatus;
+      extra.newStatus = newStatus;
+      statusOutboxKey = `status_change:${ticketNumber}:${newStatus}:${stamp}`;
+    }
+
+    if (eventType && statusOutboxKey) {
+      await enqueueOutboxEventInSession(session, {
+        eventType,
+        ticket: {
+          ...updated.toObject(),
+          reporterId: updated.reporterId || updated.createdBy || null,
+          assignedOfficerId: updated.assignedOfficerId || null
+        },
+        extra: { ...extra, eventKeyPrefix: statusOutboxKey },
+        idempotencyKey: statusOutboxKey
+      });
+    }
+
+    return updated;
   });
 
-  // Announce the status change (after everything is saved)
+  // Announce the status change (after transaction commits)
   safeEmit('ticket.statusChanged', {
     ticketNumber,
     from: currentStatus,
     to: newStatus,
     by: actor.id
   });
+
+  if (statusOutboxKey) {
+    try {
+      await deliverOutboxEventPostCommit(statusOutboxKey);
+    } catch (notifErr) {
+      logger.error(
+        { err: notifErr, ticketNumber, newStatus },
+        '[Ticket] Non-blocking notification dispatch failed'
+      );
+    }
+  }
+  if (newStatus === 'Resolved' || newStatus === 'Citizen-Confirmed') {
+    invalidateTickerCache().catch((cacheErr) => {
+      logger.warn({ err: cacheErr, ticketNumber }, '[Ticker] Cache invalidation failed');
+    });
+  }
 
   return updatedTicket;
 };
@@ -349,10 +516,34 @@ const assignTicket = async (ticketNumber, assignData, actor) => {
   };
 
   let newDeadline;
-  if (assignData.priority) {
+  let severityChanged = false;
+  if (assignData.priority && assignData.priority !== ticket.urgencyLevel) {
+    severityChanged = true;
+    const prevUrgency = ticket.urgencyLevel;
+    const prevDeadline = ticket.expectedResolutionDate;
+    const settings = await getEffectiveSlaSettings();
+    const baseStart = new Date(ticket.slaWindowStartAt || ticket.submissionDate);
+    const pausedMs = Number(ticket.slaTotalPausedMs) || 0;
+    const rawDeadline = calculateExpectedResolutionDate(assignData.priority, baseStart, settings);
+    newDeadline = new Date(rawDeadline.getTime() + pausedMs);
+
+    ticket.slaHistory.push({
+      cycle: (Number(ticket.reopenCount) || 0) + 1,
+      urgencyLevel: prevUrgency,
+      windowStartAt: baseStart,
+      deadlineAt: prevDeadline,
+      warnedAt: ticket.slaWarnedAt || null,
+      breachedAt: ticket.slaBreachedAt || null,
+      escalationLevel: ticket.escalationLevel ?? null,
+      resolvedAt: ticket.resolvedAt || null,
+      reopenedAt: null,
+      reason: `Severity changed from ${prevUrgency} to ${assignData.priority}`
+    });
     ticket.urgencyLevel = assignData.priority;
-    newDeadline = calculateExpectedResolutionDate(assignData.priority, ticket.submissionDate);
+    ticket.slaDurationHours = getSlaHours(assignData.priority, settings);
     ticket.expectedResolutionDate = newDeadline;
+  } else if (assignData.priority) {
+    newDeadline = ticket.expectedResolutionDate;
   }
 
   await ticket.save();
@@ -371,6 +562,16 @@ const assignTicket = async (ticketNumber, assignData, actor) => {
     { $set: reportUpdates }
   );
 
+  if (severityChanged) {
+    await requireAudit({
+      action: 'SLA_DEADLINE_RECOMPUTED',
+      relatedRecord: ticket.ticketNumber,
+      user: `${actor.name} (${actor.id})`,
+      role: actor.role,
+      description: `Recomputed SLA deadline to ${newDeadline.toISOString()} after severity change to ${assignData.priority}`
+    });
+  }
+
   // If already Assigned, record new assignment in timeline without transition error
   if (ticket.currentStatus === 'Assigned') {
     const stage = ticket.timeline.find((s) => s.stage === 'Assigned');
@@ -380,30 +581,50 @@ const assignTicket = async (ticketNumber, assignData, actor) => {
       stage.officer = assignData.officerName;
       if (assignData.directives) stage.description = assignData.directives;
     }
-    await ticket.save();
 
-    await Report.updateMany(
-      { reportId: { $in: ticket.reportIds } },
-      {
-        $push: {
-          actionsTaken: {
-            timestamp: new Date(),
-            action: `Reassigned to ${assignData.officerName} (${assignData.department}) by ${actor.name}`
+    const reassignOutboxKey = `ticket_assigned:${ticket.ticketNumber}:${assignData.officerId}:${Date.now()}`;
+    await runInAuditTransaction(async (session) => {
+      await ticket.save({ session });
+
+      await Report.updateMany(
+        { reportId: { $in: ticket.reportIds } },
+        {
+          $push: {
+            actionsTaken: {
+              timestamp: new Date(),
+              action: `Reassigned to ${assignData.officerName} (${assignData.department}) by ${actor.name}`
+            }
           }
-        }
-      }
-    );
+        },
+        { session }
+      );
 
-       safeEmit('ticket.assigned', {
+      await enqueueOutboxEventInSession(session, {
+        eventType: 'ticket_assigned',
+        ticket: {
+          ...ticket.toObject(),
+          reporterId: ticket.reporterId || ticket.createdBy || null,
+          assignedOfficerId: ticket.assignedOfficerId || assignData.officerId || null
+        },
+        extra: { eventKeyPrefix: reassignOutboxKey },
+        idempotencyKey: reassignOutboxKey
+      });
+    });
+
+    safeEmit('ticket.assigned', {
       ticketNumber: ticket.ticketNumber,
       officerId: assignData.officerId
     });
+    try {
+      await deliverOutboxEventPostCommit(reassignOutboxKey);
+    } catch (notifErr) {
+      logger.error({ err: notifErr, ticketNumber: ticket.ticketNumber }, '[Ticket] Non-blocking ticket_assigned notification failed');
+    }
     return ticket;
   }
 
   // Otherwise, transition to Assigned status via applyStatusChange
-
-    const assignedTicket = await applyStatusChange(
+  const assignedTicket = await applyStatusChange(
     ticket,
     'Assigned',
     actor,
@@ -415,13 +636,33 @@ const assignTicket = async (ticketNumber, assignData, actor) => {
     officerId: assignData.officerId
   });
 
-  logAudit({
-    action: 'TICKET_ASSIGNED',
-    relatedRecord: assignedTicket.ticketNumber,
-    user: `${actor.name} (${actor.id})`,
-    role: actor.role,
-    description: `Ticket assigned to officer ${assignData.officerName} (${assignData.department})`
+  const assignOutboxKey = `ticket_assigned:${assignedTicket.ticketNumber}:${assignData.officerId}:${Date.now()}`;
+  await runInAuditTransaction(async (session) => {
+    await appendAuditInSession(session, {
+      action: 'TICKET_ASSIGNED',
+      relatedRecord: assignedTicket.ticketNumber,
+      user: `${actor.name} (${actor.id})`,
+      role: actor.role,
+      description: `Ticket assigned to officer ${assignData.officerName} (${assignData.department})`
+    });
+
+    await enqueueOutboxEventInSession(session, {
+      eventType: 'ticket_assigned',
+      ticket: {
+        ...assignedTicket.toObject(),
+        reporterId: assignedTicket.reporterId || assignedTicket.createdBy || null,
+        assignedOfficerId: assignedTicket.assignedOfficerId || assignData.officerId || null
+      },
+      extra: { eventKeyPrefix: assignOutboxKey },
+      idempotencyKey: assignOutboxKey
+    });
   });
+
+  try {
+    await deliverOutboxEventPostCommit(assignOutboxKey);
+  } catch (notifErr) {
+    logger.error({ err: notifErr, ticketNumber: assignedTicket.ticketNumber }, '[Ticket] Non-blocking ticket_assigned notification failed');
+  }
 
   return assignedTicket;
 };

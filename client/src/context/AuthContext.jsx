@@ -1,121 +1,108 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AuthContext } from './authContextInstance';
-import { DEMO_USERS } from '../data/mockUsers';
+import {
+  apiRequest,
+  refreshAccessToken,
+  setAccessToken,
+  setOnSessionExpired
+} from '../lib/api';
 
-const STORAGE_KEY = 'civicreflex_auth_user_v4';
-const USERS_STORAGE_KEY = 'civicreflex_all_users_v4';
+// Clean up any legacy fake-auth localStorage keys
+const LEGACY_STORAGE_KEYS = ['civicreflex_auth_user_v4', 'civicreflex_access_token'];
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
-      // Default to citizen demo profile on first visit
-      return DEMO_USERS.CITIZEN;
-    } catch {
-      return DEMO_USERS.CITIZEN;
-    }
-  });
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
 
   useEffect(() => {
     try {
-      if (user) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-      } else {
-        localStorage.removeItem(STORAGE_KEY);
-      }
-    } catch (e) {
-      console.warn('Auth state storage error', e);
+      LEGACY_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore storage errors
     }
-  }, [user]);
 
-  /**
-   * Simulated Login with account status check
-   */
-  const login = useCallback((email, password) => {
-    const cleanEmail = email.trim().toLowerCase();
+    setOnSessionExpired(() => {
+      setAccessToken(null);
+      setUser(null);
+    });
 
-    // 1. Check demo accounts first
-    let foundUser = Object.values(DEMO_USERS).find(
-      (u) => u.email.toLowerCase() === cleanEmail && u.password === password
-    );
-
-    // 2. Check all users directory in localStorage (if updated by admin)
-    try {
-      const savedUsers = localStorage.getItem(USERS_STORAGE_KEY);
-      if (savedUsers) {
-        const parsedUsers = JSON.parse(savedUsers);
-        const liveMatch = parsedUsers.find((u) => u.email.toLowerCase() === cleanEmail);
-        if (liveMatch) {
-          // If password matches or standard demo password
-          if (!foundUser && password === 'password123') {
-            foundUser = liveMatch;
-          } else if (foundUser) {
-            // Overlay live accountStatus and suspensionReason from admin directory
-            foundUser = {
-              ...foundUser,
-              accountStatus: liveMatch.accountStatus,
-              suspensionReason: liveMatch.suspensionReason
-            };
-          }
+    let active = true;
+    // Restore session via HttpOnly refresh cookie if present; visitors remain unauthenticated
+    refreshAccessToken()
+      .then((data) => {
+        if (active && data?.user) {
+          setUser(data.user);
         }
-      }
-    } catch (e) {
-      console.warn('User status check error', e);
-    }
+      })
+      .catch(() => {
+        if (active) {
+          setAccessToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
 
-    if (foundUser) {
-      if (foundUser.accountStatus === 'Suspended') {
-        return {
-          success: false,
-          error: `Access Denied: Account (${foundUser.name}) has been suspended by the System Administrator. Reason: ${foundUser.suspensionReason || 'Violation of portal acceptable use policy'}.`
-        };
-      }
-
-      setUser(foundUser);
-      return { success: true, user: foundUser };
-    }
-
-    return {
-      success: false,
-      error: 'Invalid credentials. Please verify your demonstration email and security password.'
+    return () => {
+      active = false;
+      setOnSessionExpired(null);
     };
   }, []);
 
   /**
-   * Fast Demo Login by Role
+   * Real backend login via POST /api/auth/login
    */
-  const loginAsDemo = useCallback((roleName) => {
-    const targetKey = roleName.toUpperCase();
-    let targetUser = DEMO_USERS[targetKey];
-
-    if (!targetUser) {
-      targetUser = Object.values(DEMO_USERS).find(
-        (u) => u.role.toLowerCase() === roleName.toLowerCase()
-      );
-    }
-
-    if (targetUser) {
-      // Check live status
-      try {
-        const savedUsers = localStorage.getItem(USERS_STORAGE_KEY);
-        if (savedUsers) {
-          const parsed = JSON.parse(savedUsers);
-          const live = parsed.find((u) => u.id === targetUser.id || u.email.toLowerCase() === targetUser.email.toLowerCase());
-          if (live && live.accountStatus === 'Suspended') {
-            return null;
-          }
+  const login = useCallback(async (email, password) => {
+    setAuthError(null);
+    try {
+      const data = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: {
+          email: String(email || '').trim().toLowerCase(),
+          password: String(password || '')
         }
-      } catch {}
+      });
 
-      setUser(targetUser);
-      return targetUser;
+      setAccessToken(data.accessToken);
+      setUser(data.user);
+      return { success: true, user: data.user };
+    } catch (err) {
+      const message = err?.message || 'Authentication failed. Please check your credentials.';
+      setAuthError(message);
+      return { success: false, error: message };
     }
-    return null;
   }, []);
 
   /**
-   * Update Profile Details
+   * Real backend citizen registration via POST /api/auth/register
+   */
+  const register = useCallback(async ({ name, email, password, confirmPassword, phone, ward }) => {
+    setAuthError(null);
+    try {
+      const createdUser = await apiRequest('/auth/register', {
+        method: 'POST',
+        body: {
+          name: String(name || '').trim(),
+          email: String(email || '').trim().toLowerCase(),
+          password: String(password || ''),
+          ...(confirmPassword !== undefined ? { confirmPassword: String(confirmPassword) } : {}),
+          ...(phone ? { phone: String(phone).trim() } : {}),
+          ...(ward ? { ward: String(ward).trim() } : {})
+        }
+      });
+
+      return { success: true, user: createdUser };
+    } catch (err) {
+      const message = err?.message || 'Registration failed. Please verify your details.';
+      setAuthError(message);
+      return { success: false, error: message };
+    }
+  }, []);
+
+  /**
+   * Update local profile state (for display after authenticated edits)
    */
   const updateProfile = useCallback((updates) => {
     setUser((prev) => {
@@ -125,10 +112,18 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   /**
-   * Logout
+   * Real backend logout via POST /api/auth/logout
    */
-  const logout = useCallback(() => {
-    setUser(null);
+  const logout = useCallback(async () => {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } catch {
+      // Clear client state even if logout request fails
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+      setAuthError(null);
+    }
   }, []);
 
   const role = user?.role || 'guest';
@@ -139,8 +134,10 @@ export const AuthProvider = ({ children }) => {
         user,
         role,
         isAuthenticated: Boolean(user),
+        authLoading,
+        authError,
         login,
-        loginAsDemo,
+        register,
         updateProfile,
         logout
       }}

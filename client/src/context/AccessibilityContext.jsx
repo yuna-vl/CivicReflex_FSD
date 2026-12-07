@@ -13,10 +13,11 @@ export const AccessibilityProvider = ({ children }) => {
     return localStorage.getItem('civicreflex_high_contrast') === 'true';
   });
   const [simpleMode, setSimpleMode] = useState(() => localStorage.getItem('civicreflex_simple_mode') === 'true');
-useEffect(() => {
-  document.documentElement.classList.toggle('simple-mode', simpleMode);
-  localStorage.setItem('civicreflex_simple_mode', String(simpleMode));
-}, [simpleMode]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('simple-mode', simpleMode);
+    document.documentElement.setAttribute('data-simple-mode', String(simpleMode));
+    localStorage.setItem('civicreflex_simple_mode', String(simpleMode));
+  }, [simpleMode]);
   // Language: 'en', 'hi', 'ta', 'te', 'bn', 'mr'
   const [language, setLanguage] = useState(() => {
     return localStorage.getItem('civicreflex_language') || 'en';
@@ -69,6 +70,9 @@ useEffect(() => {
         setFontSize: handleSetFontSize,
         highContrast,
         toggleHighContrast,
+        simpleMode,
+        setSimpleMode,
+        toggleSimpleMode,
         language,
         changeLanguage
       }}

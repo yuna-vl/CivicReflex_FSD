@@ -7,7 +7,7 @@
  * contacting production or remote MongoDB Atlas instances.
  */
 
-const { MongoMemoryServer } = require('mongodb-memory-server');
+const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 
 let mongoServer;
@@ -30,8 +30,10 @@ if (process.env.MONGO_URI && process.env.MONGO_URI.toLowerCase().includes('mongo
 }
 
 beforeAll(async () => {
-  // Start isolated in-memory MongoDB instance
-  mongoServer = await MongoMemoryServer.create();
+  // Start isolated in-memory MongoDB replica set (supports ACID transactions)
+  mongoServer = await MongoMemoryReplSet.create({
+    replSet: { count: 1, storageEngine: 'wiredTiger' }
+  });
   const uri = mongoServer.getUri();
 
   // Secondary verification of the memory URI

@@ -10,6 +10,7 @@
 const app = require('./app');
 const { port } = require('./config/env');
 const connectDB = require('./config/db');
+const { initializeSlaSettings } = require('./modules/settings/settings.service');
 
 // Global server reference for graceful shutdown
 let server = null;
@@ -50,7 +51,15 @@ const startServer = async () => {
     console.log('[Server] Connecting to MongoDB...');
     await connectDB();
 
-    // 2. Non-blocking verification of Redis connectivity for BullMQ queues
+    // 2. Initialize authoritative SLA settings from MongoDB before accepting requests
+    const slaInit = await initializeSlaSettings({ createIfMissing: true });
+    if (!slaInit.ok) {
+      console.error(`[Server Warning] SLA settings initialization degraded: ${slaInit.error}`);
+    } else {
+      console.log('[Server] SLA settings initialized from MongoDB:', slaInit.settings);
+    }
+
+    // 3. Non-blocking verification of Redis connectivity for BullMQ queues
     try {
       const { redisConnection } = require('./queues/redisConnection');
       redisConnection.ping()

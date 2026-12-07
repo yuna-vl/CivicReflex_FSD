@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useReports } from '../../hooks/useReports';
 import { useAuth } from '../../hooks/useAuth';
 import Card from '../../components/common/Card';
@@ -19,8 +19,8 @@ export const AdminSettingsPage = () => {
   const [formData, setFormData] = useState(systemSettings || {
     portalName: 'CivicReflex – Citizen Civic Services & Accountability Portal',
     municipalCorporation: 'Capital City Municipal Corporation',
-    helpline: '1800-11-2026 (Toll-Free)',
-    portalUrl: 'https://civicreflex.gov.in',
+    helpline: '1533',
+    portalUrl: 'https://civicreflex.org',
     highSlaHours: 24,
     mediumSlaHours: 48,
     lowSlaHours: 120,
@@ -37,13 +37,26 @@ export const AdminSettingsPage = () => {
 
   const [feedback, setFeedback] = useState(null);
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    if (systemSettings) {
+      setFormData(systemSettings);
+    }
+  }, [systemSettings]);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    saveSystemSettings(formData, currentAdmin);
-    setFeedback({
-      type: 'success',
-      message: 'Global system configuration parameters successfully updated and recorded in the audit register.'
-    });
+    const res = await saveSystemSettings(formData, currentAdmin);
+    if (res?.success) {
+      setFeedback({
+        type: 'success',
+        message: 'Global system configuration parameters successfully updated and recorded in the audit register.'
+      });
+    } else {
+      setFeedback({
+        type: 'alert',
+        message: res?.error || 'Failed to save system settings.'
+      });
+    }
   };
 
   return (

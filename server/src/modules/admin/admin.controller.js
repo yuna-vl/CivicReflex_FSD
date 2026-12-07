@@ -45,6 +45,15 @@ const reinstateUser = async (req, res, next) => {
   }
 };
 
+const updateUser = async (req, res, next) => {
+  try {
+    const user = await adminService.updateUser(req.params.id, req.body, req.user);
+    res.status(200).json({ success: true, data: user });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // Audit logs
 const getAuditLogs = async (req, res, next) => {
   try {
@@ -92,7 +101,7 @@ const decideModeration = async (req, res, next) => {
 // Wards
 const getWards = async (req, res, next) => {
   try {
-    const wards = await adminService.getWardsWithStats();
+    const wards = await adminService.getWardsWithStats(req.query);
     res.status(200).json({ success: true, data: wards });
   } catch (err) {
     next(err);
@@ -101,7 +110,7 @@ const getWards = async (req, res, next) => {
 
 const createWard = async (req, res, next) => {
   try {
-    const ward = await adminService.createWard(req.body);
+    const ward = await adminService.createWard(req.body, req.user);
     res.status(201).json({ success: true, data: ward });
   } catch (err) {
     next(err);
@@ -110,7 +119,16 @@ const createWard = async (req, res, next) => {
 
 const updateWard = async (req, res, next) => {
   try {
-    const ward = await adminService.updateWard(req.params.wardNumber, req.body);
+    const ward = await adminService.updateWard(req.params.wardNumber, req.body, req.user);
+    res.status(200).json({ success: true, data: ward });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const deleteWard = async (req, res, next) => {
+  try {
+    const ward = await adminService.deleteWard(req.params.wardNumber, req.user);
     res.status(200).json({ success: true, data: ward });
   } catch (err) {
     next(err);
@@ -120,7 +138,16 @@ const updateWard = async (req, res, next) => {
 // Departments
 const updateDepartment = async (req, res, next) => {
   try {
-    const dept = await adminService.updateDepartment(req.params.code, req.body);
+    const dept = await adminService.updateDepartment(req.params.code, req.body, req.user);
+    res.status(200).json({ success: true, data: dept });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const deleteDepartment = async (req, res, next) => {
+  try {
+    const dept = await adminService.deleteDepartment(req.params.code, req.user);
     res.status(200).json({ success: true, data: dept });
   } catch (err) {
     next(err);
@@ -139,7 +166,7 @@ const getCategories = async (req, res, next) => {
 
 const createCategory = async (req, res, next) => {
   try {
-    const category = await adminService.createCategory(req.body);
+    const category = await adminService.createCategory(req.body, req.user);
     res.status(201).json({ success: true, data: category });
   } catch (err) {
     next(err);
@@ -148,7 +175,7 @@ const createCategory = async (req, res, next) => {
 
 const updateCategory = async (req, res, next) => {
   try {
-    const category = await adminService.updateCategory(req.params.id, req.body);
+    const category = await adminService.updateCategory(req.params.id, req.body, req.user);
     res.status(200).json({ success: true, data: category });
   } catch (err) {
     next(err);
@@ -184,9 +211,55 @@ const getOverview = async (req, res, next) => {
   }
 };
 
+const getSlaHealth = async (req, res, next) => {
+  try {
+    const data = await adminService.getSlaHealthReport(
+      { page: req.query.page, limit: req.query.limit },
+      req.user
+    );
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getDlq = async (req, res, next) => {
+  try {
+    const data = await adminService.getDlqJobs(
+      { page: req.query.page, limit: req.query.limit, queue: req.query.queue },
+      req.user
+    );
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const replayDlqJob = async (req, res, next) => {
+  try {
+    const data = await adminService.replayDlqJob(req.params.jobId, req.user);
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const getNotificationDelivery = async (req, res, next) => {
+  try {
+    const data = await adminService.getNotificationDeliveryReport(
+      { page: req.query.page, limit: req.query.limit, status: req.query.status },
+      req.user
+    );
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getUsers,
   createUser,
+  updateUser,
   suspendUser,
   reinstateUser,
   getAuditLogs,
@@ -196,11 +269,17 @@ module.exports = {
   getWards,
   createWard,
   updateWard,
+  deleteWard,
   updateDepartment,
+  deleteDepartment,
   getCategories,
   createCategory,
   updateCategory,
   getSettings,
   updateSettings,
-  getOverview
+  getOverview,
+  getSlaHealth,
+  getDlq,
+  replayDlqJob,
+  getNotificationDelivery
 };

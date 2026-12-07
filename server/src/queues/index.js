@@ -9,13 +9,10 @@
  * Exports
  * ───────
  * Queues:
- *   classificationQueue, duplicateDetectionQueue, slaQueue,
- *   notificationsQueue, deadLetterQueue
+ *   duplicateDetectionQueue, slaQueue, notificationsQueue, deadLetterQueue
  *
  * Producers:
- *   enqueueClassification(reportId, opts?)
  *   enqueueDuplicateCheck(reportId, opts?)
- *   enqueueSlaCheck(reportId, delayMs, opts?)
  *   enqueueNotification(payload, opts?)
  *
  * DLQ helpers:
@@ -25,7 +22,6 @@
  */
 
 const {
-  classificationQueue,
   duplicateDetectionQueue,
   slaQueue,
   notificationsQueue,
@@ -33,9 +29,7 @@ const {
 } = require('./queueDefinitions');
 
 const {
-  enqueueClassification,
   enqueueDuplicateCheck,
-  enqueueSlaCheck,
   enqueueNotification
 } = require('./producers');
 
@@ -47,16 +41,13 @@ const {
 
 module.exports = {
   // ── Queues ────────────────────────────────────────────────────────────────
-  classificationQueue,
   duplicateDetectionQueue,
   slaQueue,
   notificationsQueue,
   deadLetterQueue,
 
   // ── Producers ─────────────────────────────────────────────────────────────
-  enqueueClassification,
   enqueueDuplicateCheck,
-  enqueueSlaCheck,
   enqueueNotification,
 
   // ── Dead-letter helpers ───────────────────────────────────────────────────

@@ -64,7 +64,7 @@ export const AuthorityProfilePage = () => {
                 {user?.designation || 'Superintending Executive Engineer'}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                Official Service ID: <strong>{user?.badgeNumber || 'NIC-MC-EXEC-842'}</strong>
+                Official Service ID: <strong>{user?.badgeNumber || user?.userCode || 'CR-MC-EXEC-842'}</strong>
               </div>
             </div>
           </div>
@@ -87,7 +87,7 @@ export const AuthorityProfilePage = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
               <Mail size={16} color="var(--color-gov-blue)" />
               <div>
-                <strong>Official Email:</strong> {user?.email || 'authority@civicreflex.gov.in'}
+                <strong>Official Email:</strong> {user?.email || 'authority@civicreflex.org'}
               </div>
             </div>
 

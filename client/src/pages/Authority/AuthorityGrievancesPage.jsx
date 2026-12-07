@@ -22,16 +22,35 @@ export const AuthorityGrievancesPage = () => {
   const navigate = useNavigate();
   const selectedTicketParam = searchParams.get('ticket') || '';
 
-  const { reports, getTicket, getReport, fetchTicketDetails, updateGrievanceStatus, isMockMode, isLoading, apiError, refreshData } = useReports();
+  const { reports, wardsList, getTicket, getReport, fetchTicketDetails, updateGrievanceStatus, isMockMode, isLoading, apiError, refreshData } = useReports();
   const { user } = useAuth();
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState(selectedTicketParam);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [corporationFilter, setCorporationFilter] = useState('ALL');
   const [wardFilter, setWardFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [sortOrder, setSortOrder] = useState('NEWEST');
+
+  const corporations = useMemo(() => {
+    const map = new Map();
+    (wardsList || []).forEach((w) => {
+      if (w.corporationId && w.corporationName) {
+        map.set(String(w.corporationId), w.corporationName);
+      }
+    });
+    return Array.from(map.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+  }, [wardsList]);
+
+  const availableWards = useMemo(() => {
+    return (wardsList || [])
+      .filter((w) => corporationFilter === 'ALL' || String(w.corporationId) === corporationFilter)
+      .sort((a, b) => (Number(a.wardNo) || 0) - (Number(b.wardNo) || 0));
+  }, [wardsList, corporationFilter]);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
@@ -79,9 +98,21 @@ export const AuthorityGrievancesPage = () => {
         if (categoryFilter !== 'ALL' && !r.category.toLowerCase().includes(categoryFilter.toLowerCase())) {
           return false;
         }
-        // Ward
-        if (wardFilter !== 'ALL' && !r.wardNumber?.includes(wardFilter) && !r.location?.includes(wardFilter)) {
+        // Corporation
+        if (corporationFilter === 'UNASSIGNED') {
+          if (r.corporationId || (r.wardAssignmentStatus && r.wardAssignmentStatus !== 'unassigned' && r.wardAssignmentStatus !== 'ambiguous')) {
+            return false;
+          }
+        } else if (corporationFilter !== 'ALL' && String(r.corporationId || '') !== corporationFilter) {
           return false;
+        }
+        // Ward
+        if (wardFilter === 'UNASSIGNED') {
+          if (r.wardUid || (r.wardNumber && r.wardNumber !== 'Unassigned')) return false;
+        } else if (wardFilter !== 'ALL') {
+          const matchesUid = r.wardUid && r.wardUid === wardFilter;
+          const matchesNum = !r.wardUid && r.wardNumber?.includes(wardFilter);
+          if (!matchesUid && !matchesNum) return false;
         }
         // Status
         if (statusFilter === 'ESCALATED_REOPENED') {
@@ -100,7 +131,7 @@ export const AuthorityGrievancesPage = () => {
         if (sortOrder === 'NEWEST') return b.ticketNumber.localeCompare(a.ticketNumber);
         return a.ticketNumber.localeCompare(b.ticketNumber);
       });
-  }, [reports, searchQuery, categoryFilter, wardFilter, statusFilter, priorityFilter, sortOrder]);
+  }, [reports, searchQuery, categoryFilter, corporationFilter, wardFilter, statusFilter, priorityFilter, sortOrder]);
 
   // Paginated records
   const totalPages = Math.ceil(filteredReports.length / pageSize) || 1;
@@ -345,9 +376,30 @@ export const AuthorityGrievancesPage = () => {
             </select>
           </div>
 
+          {/* Corporation Filter */}
+          <div>
+            <label className="form-label" style={{ fontSize: '0.75rem' }}>GBA Corporation</label>
+            <select
+              className="form-control"
+              value={corporationFilter}
+              onChange={(e) => {
+                setCorporationFilter(e.target.value);
+                setWardFilter('ALL');
+                setCurrentPage(1);
+              }}
+              style={{ fontSize: '0.8125rem' }}
+            >
+              <option value="ALL">All Corporations</option>
+              {corporations.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+              <option value="UNASSIGNED">Unassigned / Outside GBA</option>
+            </select>
+          </div>
+
           {/* Ward Filter */}
           <div>
-            <label className="form-label" style={{ fontSize: '0.75rem' }}>Ward Jurisdiction</label>
+            <label className="form-label" style={{ fontSize: '0.75rem' }}>GBA Ward</label>
             <select
               className="form-control"
               value={wardFilter}
@@ -357,12 +409,13 @@ export const AuthorityGrievancesPage = () => {
               }}
               style={{ fontSize: '0.8125rem' }}
             >
-              <option value="ALL">All Wards (01 - 24)</option>
-              <option value="14">Ward 14 (South Zone)</option>
-              <option value="08">Ward 08 (Central Zone)</option>
-              <option value="22">Ward 22 (North Zone)</option>
-              <option value="11">Ward 11 (West Zone)</option>
-              <option value="03">Ward 03 (Central Zone)</option>
+              <option value="ALL">All Wards ({availableWards.length})</option>
+              <option value="UNASSIGNED">Unassigned</option>
+              {availableWards.map((w) => (
+                <option key={w.wardUid || w.wardNumber} value={w.wardUid || w.wardNumber}>
+                  #{w.wardNo ?? w.wardNumber} {w.wardName}
+                </option>
+              ))}
             </select>
           </div>
 

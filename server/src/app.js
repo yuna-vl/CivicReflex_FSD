@@ -11,7 +11,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const rateLimit = require('express-rate-limit');
-const { clientUrl } = require('./config/env');
+const { clientUrl, trustProxy } = require('./config/env');
 const ApiError = require('./utils/ApiError');
 const errorHandler = require('./middleware/errorHandler');
 const authRouter = require('./modules/auth/auth.routes');
@@ -20,12 +20,23 @@ const categoriesRouter = require('./modules/categories/categories.routes');
 const reportsRouter = require('./modules/reports/reports.routes');
 const departmentsRouter = require('./modules/departments/departments.routes');
 const ticketsRouter = require('./modules/tickets/tickets.routes');
+const wardsRouter = require('./modules/wards/wards.routes');
+const tickerRouter = require('./modules/ticker/ticker.routes');
+const noticesRouter = require('./modules/notices/notices.routes');
+const notificationsRouter = require('./modules/notifications/notifications.routes');
+const duplicatesRouter = require('./modules/duplicates/duplicates.routes');
+const analyticsRouter = require('./modules/analytics/analytics.routes');
+const storageRouter = require('./modules/storage/storage.routes');
+const statsRouter = require('./modules/stats/stats.routes');
 const { registerLogListeners } = require('./events/logListeners');
 
 // Register terminal event logging listeners
 registerLogListeners();
 
 const app = express();
+
+// 0. Reverse Proxy Trust - Configured explicitly from TRUST_PROXY (e.g. 1 hop on Render; never blind true)
+app.set('trust proxy', trustProxy);
 
 // 1. Response Compression - Compress HTTP response payloads for network efficiency
 app.use(compression());
@@ -87,10 +98,18 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // 6. Health Check Route - Used by monitoring tools, load balancers, and developers to verify API health
 app.get('/health', (req, res) => {
+  const mongoose = require('mongoose');
+  const { getSlaSettingsStatus } = require('./modules/settings/settings.service');
+  const dbConnected = mongoose.connection.readyState === 1;
+  const slaSettings = getSlaSettingsStatus();
+  const isDegraded = slaSettings.degraded;
+
   res.status(200).json({
     success: true,
     data: {
-      status: 'ok'
+      status: isDegraded ? 'degraded' : 'ok',
+      dbConnected,
+      slaSettings
     }
   });
 });
@@ -102,6 +121,14 @@ app.use('/api/categories', categoriesRouter);
 app.use('/api/reports', reportsRouter);
 app.use('/api/departments', departmentsRouter);
 app.use('/api/tickets', ticketsRouter);
+app.use('/api/wards', wardsRouter);
+app.use('/api/ticker', tickerRouter);
+app.use('/api/notices', noticesRouter);
+app.use('/api/notifications', notificationsRouter);
+app.use('/api/duplicates', duplicatesRouter);
+app.use('/api/authority/analytics', analyticsRouter);
+app.use('/api/media', storageRouter);
+app.use('/api/stats', statsRouter);
 
 // 6. 404 Handler - Catches any requests made to undefined routes and forwards an ApiError
 app.use((req, res, next) => {

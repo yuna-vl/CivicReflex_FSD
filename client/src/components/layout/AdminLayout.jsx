@@ -16,11 +16,12 @@ import {
   LogOut,
   Menu,
   X,
-  Shield
+  Shield,
+  Megaphone
 } from 'lucide-react';
 
 export const AdminLayout = () => {
-  const { user, logout, loginAsDemo } = useAuth();
+  const { user, logout } = useAuth();
   const { reports, usersList, wardsList } = useReports();
   const navigate = useNavigate();
   const location = useLocation();
@@ -36,14 +37,14 @@ export const AdminLayout = () => {
 
   // Live count badges
   const pendingModerationCount = (reports || []).filter(
-    (r) => r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review'
+    (r) => r.moderationStatus === 'Pending' || r.moderationStatus === 'Pending Moderation' || r.status === 'Under Review'
   ).length;
 
   const totalUsersCount = (usersList || []).length;
   const totalWardsCount = (wardsList || []).length;
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -74,6 +75,12 @@ export const AdminLayout = () => {
       icon: MapPin,
       badge: totalWardsCount > 0 ? totalWardsCount : null,
       badgeVariant: 'neutral'
+    },
+    {
+      to: '/admin/notices',
+      label: 'Official Notices',
+      icon: Megaphone,
+      badge: null
     },
     {
       to: '/admin/departments',
@@ -109,7 +116,7 @@ export const AdminLayout = () => {
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-bg)' }}>
-      {/* Official Government Admin Header */}
+      {/* Platform Administration Header */}
       <header
         style={{
           backgroundColor: '#0A192F', // Deepest Navy for System Administration
@@ -184,21 +191,17 @@ export const AdminLayout = () => {
                 </span>
               </div>
               <div style={{ fontSize: '0.6875rem', color: '#94A3B8', marginTop: '1px' }}>
-                Digital Governance & Platform Moderation Directorate • NIC GovNet Infrastructure
+                Digital Governance & Platform Moderation Directorate • CivicReflex Platform Infrastructure
               </div>
             </div>
           </div>
 
-          {/* Right Admin Controls & Quick Switchers */}
+          {/* Right Admin Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            {/* Quick Demo Mode Switchers */}
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button
                 type="button"
-                onClick={() => {
-                  loginAsDemo('AUTHORITY');
-                  navigate('/authority/dashboard');
-                }}
+                onClick={() => navigate('/')}
                 style={{
                   backgroundColor: '#1E293B',
                   border: '1px solid #334155',
@@ -208,45 +211,7 @@ export const AdminLayout = () => {
                   borderRadius: '2px',
                   cursor: 'pointer'
                 }}
-                title="Switch to Municipal Authority Portal"
-              >
-                Authority Portal →
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  loginAsDemo('FIELD_OFFICER');
-                  navigate('/officer/dashboard');
-                }}
-                style={{
-                  backgroundColor: '#1E293B',
-                  border: '1px solid #334155',
-                  color: '#CBD5E1',
-                  fontSize: '0.75rem',
-                  padding: '4px 8px',
-                  borderRadius: '2px',
-                  cursor: 'pointer'
-                }}
-                title="Switch to Field Officer Console"
-              >
-                Officer Console →
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  loginAsDemo('CITIZEN');
-                  navigate('/dashboard');
-                }}
-                style={{
-                  backgroundColor: '#1E293B',
-                  border: '1px solid #334155',
-                  color: '#CBD5E1',
-                  fontSize: '0.75rem',
-                  padding: '4px 8px',
-                  borderRadius: '2px',
-                  cursor: 'pointer'
-                }}
-                title="Switch to Citizen Public Portal"
+                title="View Public Civic Portal"
               >
                 Public Portal →
               </button>
@@ -288,7 +253,7 @@ export const AdminLayout = () => {
                     {user?.name || 'System Administrator'}
                   </div>
                   <div style={{ fontSize: '0.6875rem', color: 'var(--color-gold)' }}>
-                    NIC-SYS-ADM-001
+                    {user?.userCode || 'CR-SYS-ADM-001'}
                   </div>
                 </div>
               </div>
@@ -314,7 +279,7 @@ export const AdminLayout = () => {
                       {user?.name || 'System Administrator'}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', marginTop: '2px' }}>
-                      {user?.email || 'admin@civicreflex.gov.in'}
+                      {user?.email || 'admin@civicreflex.org'}
                     </div>
                     <div style={{ marginTop: '0.35rem', display: 'flex', gap: '0.25rem' }}>
                       <span
@@ -488,8 +453,8 @@ export const AdminLayout = () => {
               </span>
             </div>
             <div style={{ fontSize: '0.6875rem', color: '#64748B', lineHeight: 1.4 }}>
-              Production Release: v4.0.0-gov<br />
-              NIC Server Gateway: Online
+              Production Release: v4.0.0<br />
+              CivicReflex API Gateway: Active
             </div>
           </div>
         </aside>
@@ -620,7 +585,7 @@ export const AdminLayout = () => {
         </main>
       </div>
 
-      {/* Official Government Footer */}
+      {/* Platform Administration Footer */}
       <footer
         style={{
           backgroundColor: '#0F172A',
@@ -636,7 +601,7 @@ export const AdminLayout = () => {
             CivicReflex System Administration & Content Moderation Portal • GIGW 2.0 & Digital India Standards
           </div>
           <div>
-            Designed and Maintained by National Informatics Centre (NIC) • Platform Build v4.0.0
+            CivicReflex Independent Civic Platform • Platform Build v4.0.0
           </div>
         </div>
       </footer>

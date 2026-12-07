@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import Emblem from '../common/Emblem';
-import { PhoneCall, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 
 export const BrandingHeader = () => {
   return (
@@ -80,23 +80,6 @@ export const BrandingHeader = () => {
             >
               Citizen Civic Services & Accountability Portal
             </div>
-
-            <div
-              style={{
-                fontSize: '0.75rem',
-                color: 'var(--color-text-secondary)',
-                marginTop: '2px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <span style={{ fontWeight: 600, color: '#855800' }}>
-                Your City. Your Voice. Accountable Action.
-              </span>
-              <span>•</span>
-              <span>An open civic infrastructure and pedestrian safety reporting platform</span>
-            </div>
           </div>
         </Link>
 
@@ -109,49 +92,10 @@ export const BrandingHeader = () => {
           }}
           className="header-meta-group"
         >
-          {/* 24x7 Citizen Helpline Box */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.75rem',
-              padding: '0.5rem 0.875rem',
-              backgroundColor: '#F8FAFC',
-              border: '1px solid var(--color-border)',
-              borderRadius: '2px'
-            }}
-          >
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--color-gold-light)',
-                border: '1px solid var(--color-gold)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#855800'
-              }}
-            >
-              <PhoneCall size={18} aria-hidden="true" />
-            </div>
-            <div>
-              <div style={{ fontSize: '0.6875rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', fontWeight: 700 }}>
-                Civic Toll-Free
-              </div>
-              <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-primary-navy)', letterSpacing: '0.02em', lineHeight: 1.1 }}>
-                1800-11-2484
-              </div>
-            </div>
-          </div>
-
           {/* Official Tag */}
           <div
             style={{
               textAlign: 'right',
-              borderLeft: '2px solid var(--color-border)',
-              paddingLeft: '1rem',
               display: 'none',
               lg: 'block'
             }}

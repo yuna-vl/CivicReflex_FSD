@@ -5,6 +5,7 @@ import Button from '../../components/common/Button';
 import Badge from '../../components/common/Badge';
 import Table from '../../components/common/Table';
 import Alert from '../../components/common/Alert';
+import NotificationPreferencesPanel from '../../components/common/NotificationPreferencesPanel';
 import { useReports } from '../../hooks/useReports';
 import {
   User,
@@ -277,6 +278,10 @@ export const CitizenDashboardPage = () => {
             caption="Citizen Personal Grievances Register"
           />
         </section>
+
+        <div style={{ marginTop: '2rem' }}>
+          <NotificationPreferencesPanel />
+        </div>
       </div>
     </div>
   );

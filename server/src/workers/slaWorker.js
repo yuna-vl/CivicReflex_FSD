@@ -2,66 +2,152 @@
  * src/workers/slaWorker.js
  *
  * Purpose:
- * BullMQ Worker that processes jobs from the `sla` queue.
- * Each job carries a { reportId } payload and may be delayed (the delay is
- * set by enqueueSlaCheck() to fire at the expected SLA breach time).
- *
- * When a job fires, the worker checks whether the report has been resolved
- * before its SLA deadline, and escalates if not.
- *
- * Current state: PLACEHOLDER – logs the job and returns.
- * Real escalation logic will be added in feature/sla-escalation.
- *
- * Dead-letter routing:
- * Exhausted jobs are routed to the dead-letter queue via routeToDlq().
+ * BullMQ Worker & single-scheduler registration for the `sla` queue.
+ * Executes real SLA sweeps via sla.service.js (batched, atomic, idempotent).
+ * Does not send real notifications or emails in Phase 1.
  */
 
 const { Worker } = require('bullmq');
 const { redisConnection } = require('../queues/redisConnection');
-const { routeToDlq } = require('../queues/deadLetter');
+const { slaQueue } = require('../queues/queueDefinitions');
+const deadLetter = require('../queues/deadLetter');
+const { runSlaSweep } = require('../modules/sla/sla.service');
+const { acquireLease, renewLease, releaseLease } = require('../modules/workers/distributedLock.model');
+const env = require('../config/env');
 const logger = require('../config/logger');
+
+const SLA_SCHEDULER_ID = 'sla-periodic-sweep';
+const SLA_LEASE_TTL_MS = 5 * 60 * 1000;
+const SLA_LEASE_RENEWAL_INTERVAL_MS = 60 * 1000;
+
+let workerShuttingDown = false;
+
+const markSlaWorkerShuttingDown = () => {
+  workerShuttingDown = true;
+};
+
+const resetSlaWorkerShutdownForTest = () => {
+  workerShuttingDown = false;
+};
+
+/**
+ * Processes an SLA sweep job (`sla-sweep`).
+ * Uses a MongoDB-backed distributed lease with periodic renewal so multiple
+ * worker instances cannot run overlapping scheduled sweeps simultaneously,
+ * and an old worker aborts if it loses lease ownership.
+ */
+const processSlaJob = async (job, options = {}) => {
+  const leaseTtlMs = options.leaseTtlMs || SLA_LEASE_TTL_MS;
+  const renewalIntervalMs = options.renewalIntervalMs || SLA_LEASE_RENEWAL_INTERVAL_MS;
+  const sweepRunner = options.runSlaSweep || runSlaSweep;
+  const holderId = options.holderId || `sla-worker-${process.pid}-${job?.id || Date.now()}`;
+
+  if (workerShuttingDown) {
+    return { status: 'skipped_shutting_down', ticketsScanned: 0 };
+  }
+
+  const acquired = await acquireLease(SLA_SCHEDULER_ID, holderId, leaseTtlMs);
+
+  if (!acquired) {
+    logger.info({ jobId: job?.id }, '[SLA Worker] Another instance holds active sweep lease — skipping');
+    return { status: 'skipped_lease_held', ticketsScanned: 0 };
+  }
+
+  let leaseOwned = true;
+  let renewalInFlight = false;
+  const renewalTimer = setInterval(async () => {
+    if (!leaseOwned || workerShuttingDown || renewalInFlight) return;
+    renewalInFlight = true;
+    try {
+      const renewed = await renewLease(SLA_SCHEDULER_ID, holderId, leaseTtlMs);
+      if (!renewed) {
+        leaseOwned = false;
+        logger.error(
+          { jobId: job?.id, holderId },
+          '[SLA Worker] Lost distributed sweep lease ownership — aborting further sweep work'
+        );
+      }
+    } catch (err) {
+      leaseOwned = false;
+      logger.error(
+        { err, jobId: job?.id, holderId },
+        '[SLA Worker] Lease renewal failed — aborting further sweep work'
+      );
+    } finally {
+      renewalInFlight = false;
+    }
+  }, renewalIntervalMs);
+  if (renewalTimer.unref) renewalTimer.unref();
+
+  const jobLogger = logger.child({
+    queue: 'sla',
+    jobId: job?.id,
+    jobName: job?.name,
+    attempt: (job?.attemptsMade ?? 0) + 1
+  });
+
+  jobLogger.info('Processing SLA sweep job');
+  try {
+    const result = await sweepRunner({
+      dryRun: job?.data?.dryRun !== undefined ? Boolean(job.data.dryRun) : env.slaDryRun,
+      shouldContinue: () => leaseOwned && !workerShuttingDown
+    });
+
+    jobLogger.info(
+      {
+        runId: result.runId,
+        mode: result.mode,
+        ticketsScanned: result.ticketsScanned,
+        warningsGenerated: result.warningsGenerated,
+        breachesGenerated: result.breachesGenerated,
+        adminEscalationsGenerated: result.adminEscalationsGenerated,
+        unassignedEscalationsGenerated: result.unassignedEscalationsGenerated,
+        abortedLeaseLost: Boolean(result.abortedLeaseLost)
+      },
+      'SLA sweep job completed'
+    );
+
+    return result;
+  } finally {
+    clearInterval(renewalTimer);
+    await releaseLease(SLA_SCHEDULER_ID, holderId).catch(() => {});
+  }
+};
+
+/**
+ * Registers the single repeatable SLA sweep scheduler in BullMQ.
+ * Only activates when SLA_MONITORING_ENABLED=true.
+ */
+const registerSlaScheduler = async () => {
+  if (!env.slaMonitoringEnabled) {
+    logger.info('[SLA Scheduler] SLA_MONITORING_ENABLED is false — scheduler not activated');
+    return null;
+  }
+
+  const scheduler = await slaQueue.upsertJobScheduler(
+    SLA_SCHEDULER_ID,
+    { every: env.slaSweepIntervalMs },
+    {
+      name: 'sla-sweep',
+      data: { dryRun: env.slaDryRun }
+    }
+  );
+
+  logger.info(
+    { schedulerId: SLA_SCHEDULER_ID, everyMs: env.slaSweepIntervalMs, dryRun: env.slaDryRun },
+    '[SLA Scheduler] Single repeatable SLA sweep registered'
+  );
+  return scheduler;
+};
 
 /**
  * Creates and returns the SLA Worker instance.
- *
- * @param {number} [concurrency=5]
- * @returns {import('bullmq').Worker}
  */
 const createSlaWorker = (concurrency = 5) => {
-  const worker = new Worker(
-    'sla',
-    async (job) => {
-      const jobLogger = logger.child({
-        queue: 'sla',
-        jobId: job.id,
-        jobName: job.name,
-        reportId: job.data?.reportId,
-        attempt: job.attemptsMade + 1
-      });
-
-      jobLogger.info('Processing SLA check job');
-
-      // ── TODO (feature/sla-escalation) ────────────────────────────────────
-      // 1. Fetch Report by job.data.reportId from MongoDB
-      // 2. Check report.status – if already resolved, return early
-      // 3. Compare report.slaTargetDate with new Date()
-      // 4. If SLA is breached:
-      //    a. Update report.status = 'Escalated'
-      //    b. Notify assigned officer / authority via enqueueNotification()
-      //    c. Log escalation event in report.actionsTaken
-      // 5. Optionally re-schedule a follow-up SLA check
-      // ─────────────────────────────────────────────────────────────────────
-
-      jobLogger.info(
-        { reportId: job.data?.reportId },
-        'SLA check placeholder – job processed successfully'
-      );
-    },
-    {
-      connection: redisConnection,
-      concurrency
-    }
-  );
+  const worker = new Worker('sla', processSlaJob, {
+    connection: redisConnection,
+    concurrency
+  });
 
   worker.on('completed', (job) => {
     logger.debug(
@@ -84,8 +170,12 @@ const createSlaWorker = (concurrency = 5) => {
     );
 
     if (isExhausted) {
-      await routeToDlq(job, error);
+      await deadLetter.routeToDlq(job, error);
     }
+  });
+
+  worker.on('closing', () => {
+    workerShuttingDown = true;
   });
 
   worker.on('error', (err) => {
@@ -95,4 +185,13 @@ const createSlaWorker = (concurrency = 5) => {
   return worker;
 };
 
-module.exports = { createSlaWorker };
+module.exports = {
+  SLA_SCHEDULER_ID,
+  SLA_LEASE_TTL_MS,
+  SLA_LEASE_RENEWAL_INTERVAL_MS,
+  processSlaJob,
+  registerSlaScheduler,
+  createSlaWorker,
+  markSlaWorkerShuttingDown,
+  resetSlaWorkerShutdownForTest
+};

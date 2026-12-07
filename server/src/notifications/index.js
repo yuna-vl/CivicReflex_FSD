@@ -1,72 +1,44 @@
 /**
  * src/notifications/index.js
  *
- * Purpose:
  * Public entry point for the notifications module.
- * Provides high-level helper functions that other services use to trigger
- * notifications without coupling them to the queue internals.
- *
- * Current state: PLACEHOLDER – functions enqueue jobs only.
- * Channel dispatch (email, push, SMS, in-app) lives in feature/notifications.
- *
- * Usage:
- *   const { notifyReportReceived } = require('../notifications');
- *   await notifyReportReceived({ reportId, userId });
+ * Re-exports the centralized Phase 2 notification service and provides
+ * queue-backed convenience helpers.
  */
 
 const { enqueueNotification } = require('../queues');
+const notificationsService = require('../modules/notifications/notifications.service');
 
-// ── Convenience notification helpers ──────────────────────────────────────────
-
-/**
- * Notify a citizen that their report was received and is under review.
- *
- * @param {{ reportId: string, userId?: string, recipientEmail?: string }} params
- */
 const notifyReportReceived = (params) =>
   enqueueNotification({
-    type: 'email',
+    type: 'report_submitted',
     templateId: 'report-received',
     ...params
   });
 
-/**
- * Notify a citizen / officer that a report's status has changed.
- *
- * @param {{ reportId: string, newStatus: string, userId?: string, recipientEmail?: string }} params
- */
 const notifyStatusChange = (params) =>
   enqueueNotification({
-    type: 'in-app',
+    type: 'status_change',
     templateId: 'status-change',
     ...params
   });
 
-/**
- * Notify an officer that a ticket has been assigned to them.
- *
- * @param {{ ticketNumber: string, officerId: string }} params
- */
 const notifyTicketAssigned = (params) =>
   enqueueNotification({
-    type: 'push',
+    type: 'ticket_assigned',
     templateId: 'ticket-assigned',
     ...params
   });
 
-/**
- * Notify authority / admin of an SLA breach.
- *
- * @param {{ reportId: string, breachedAt: string }} params
- */
 const notifySlaBreach = (params) =>
   enqueueNotification({
-    type: 'email',
-    templateId: 'sla-breach',
+    type: 'sla_breached',
+    templateId: 'sla-breached',
     ...params
   });
 
 module.exports = {
+  ...notificationsService,
   notifyReportReceived,
   notifyStatusChange,
   notifyTicketAssigned,

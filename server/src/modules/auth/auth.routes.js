@@ -15,6 +15,7 @@ const {
   changePasswordSchema
 } = require('./auth.validation');
 const auth = require('../../middleware/auth');
+const optionalAuth = require('../../middleware/optionalAuth');
 
 const router = express.Router();
 
@@ -48,7 +49,7 @@ const loginLimiter = rateLimit({
 router.post('/register', validateBody(registerSchema), authController.register);
 router.post('/login', loginLimiter, validateBody(loginSchema), authController.login);
 router.post('/refresh', validateBody(refreshSchema), authController.refresh);
-router.post('/logout', auth, authController.logout);
+router.post('/logout', optionalAuth, authController.logout);
 router.get('/me', auth, authController.me);
 router.post('/change-password', auth, validateBody(changePasswordSchema), authController.changePassword);
 

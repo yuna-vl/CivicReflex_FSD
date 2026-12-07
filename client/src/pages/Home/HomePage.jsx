@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -24,34 +24,88 @@ import Table from '../../components/common/Table';
 import StatsCard from '../../components/common/StatsCard';
 import Alert from '../../components/common/Alert';
 import { PORTAL_METRICS, TRANSPARENCY_METRICS } from '../../data/mockStatistics';
-import { CIVIC_CATEGORIES } from '../../data/mockReports';
 import { MOCK_NOTICES } from '../../data/mockNotifications';
+import { apiRequest } from '../../lib/api';
 
 import { useReports } from '../../hooks/useReports';
+import { useCategories } from '../../hooks/useCategories';
 
 export const HomePage = () => {
   const navigate = useNavigate();
   const { getTicket, userReports, fetchTicketDetails, reports = [], isMockMode } = useReports();
+  const { categories: liveCategories, loading: categoriesLoading, error: categoriesError, reload: reloadCategories } = useCategories();
   const { t } = useTranslation();
   const [quickTicketId, setQuickTicketId] = useState('');
   const [quickResult, setQuickResult] = useState(null);
   const [quickError, setQuickError] = useState('');
+  const [liveNotices, setLiveNotices] = useState([]);
+  const [publicStats, setPublicStats] = useState(null);
+  const [publicStatsError, setPublicStatsError] = useState(false);
 
-  const totalReportsCount = reports.length;
-  const resolvedReportsCount = reports.filter(
-    (r) => r.status === 'Resolved' || r.status === 'Citizen-Confirmed'
-  ).length;
-  const activeReportsCount = reports.filter(
-    (r) => r.status === 'In Progress' || r.status === 'Assigned' || r.status === 'Reported'
-  ).length;
-  const blindSpotsCount = reports.filter((r) => r.type === 'experience').length;
-  const resolutionRatePct =
-    totalReportsCount > 0
+  useEffect(() => {
+    if (isMockMode) return undefined;
+    let active = true;
+    apiRequest('/reports/public-stats')
+      .then((data) => {
+        if (active && data) {
+          setPublicStats(data);
+          setPublicStatsError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setPublicStatsError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isMockMode]);
+
+  useEffect(() => {
+    if (isMockMode) return undefined;
+    let active = true;
+    apiRequest('/notices')
+      .then((res) => {
+        if (!active) return;
+        const items = Array.isArray(res) ? res : (res?.items || []);
+        setLiveNotices(
+          items.slice(0, 5).map((n, idx) => ({
+            id: n.id || n._id || idx,
+            sNo: idx + 1,
+            title: n.title,
+            summary: n.summary || n.sourceName || '',
+            category: n.category || 'Circular',
+            date: n.publishedAt ? new Date(n.publishedAt).toLocaleDateString('en-IN') : '—',
+            isNew: n.publishedAt ? (Date.now() - new Date(n.publishedAt).getTime()) < 7 * 24 * 3600 * 1000 : false
+          }))
+        );
+      })
+      .catch(() => {
+        if (active) setLiveNotices([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isMockMode]);
+
+  const totalReportsCount = publicStats ? publicStats.totalReports : reports.length;
+  const resolvedReportsCount = publicStats
+    ? publicStats.resolvedReports
+    : reports.filter((r) => r.status === 'Resolved' || r.status === 'Citizen-Confirmed').length;
+  const activeReportsCount = publicStats
+    ? publicStats.pendingReports
+    : reports.filter((r) => r.status === 'In Progress' || r.status === 'Assigned' || r.status === 'Reported').length;
+  const blindSpotsCount = publicStats
+    ? publicStats.blindSpotReports
+    : reports.filter((r) => r.type === 'experience').length;
+  const resolutionRatePct = publicStats
+    ? (publicStats.resolutionRate !== null ? `${publicStats.resolutionRate}%` : 'N/A')
+    : totalReportsCount > 0
       ? `${((resolvedReportsCount / totalReportsCount) * 100).toFixed(1)}%`
-      : '100%';
+      : 'N/A';
 
-  const liveResolvedRate =
-    totalReportsCount > 0
+  const liveResolvedRate = publicStats
+    ? (publicStats.resolutionRate ?? 0)
+    : totalReportsCount > 0
       ? Number(((resolvedReportsCount / totalReportsCount) * 100).toFixed(1))
       : 0;
   const livePendingRate =
@@ -100,8 +154,8 @@ export const HomePage = () => {
 
   const getCategoryActiveCount = (catId, catName) => {
     if (isMockMode) {
-      const found = CIVIC_CATEGORIES.find((c) => c.id === catId);
-      return found ? found.count : 0;
+      const found = liveCategories.find((c) => c.id === catId || c.key === catId);
+      return found?.count ?? 0;
     }
     return reports.filter((r) => {
       const rCat = (r.category || '').toLowerCase();
@@ -377,51 +431,6 @@ export const HomePage = () => {
                     </div>
                   </div>
                 </form>
-
-                {/* Sample quick ticket buttons */}
-                <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: '0.5rem' }}>
-                  <span>Quick Select: </span>
-                  {userReports.slice(0, 3).map((r, idx) => (
-                    <React.Fragment key={r.ticketNumber}>
-                      {idx > 0 && <span>, </span>}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickTicketId(r.ticketNumber);
-                          setQuickError('');
-                          setQuickResult(getTicket(r.ticketNumber));
-                        }}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: r.isUserSubmitted ? 'var(--color-alert-red)' : 'var(--color-gov-blue)',
-                          textDecoration: 'underline',
-                          cursor: 'pointer',
-                          fontWeight: 700,
-                          padding: 0
-                        }}
-                      >
-                        {r.ticketNumber}
-                      </button>
-                    </React.Fragment>
-                  ))}
-                  {userReports.length < 2 && (
-                    <>
-                      <span>, </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickTicketId('CR-2026-8843');
-                          setQuickError('');
-                          setQuickResult(getTicket('CR-2026-8843'));
-                        }}
-                        style={{ background: 'none', border: 'none', color: 'var(--color-gov-blue)', textDecoration: 'underline', cursor: 'pointer', fontWeight: 600, padding: 0 }}
-                      >
-                        CR-2026-8843
-                      </button>
-                    </>
-                  )}
-                </div>
 
                 {quickError && (
                   <div style={{ marginTop: '0.75rem' }}>
@@ -754,31 +763,48 @@ export const HomePage = () => {
             Select an infrastructure service category to lodge a geotagged complaint or inspect active neighborhood remediation works.
           </p>
 
-          <div className="categories-showcase-grid">
-            {CIVIC_CATEGORIES.map((cat) => (
-              <div key={cat.id} className="category-showcase-card">
-                <div className="category-icon-box">
-                  {getCategoryIcon(cat.id)}
-                </div>
-                <div className="category-details">
-                  <h3 className="category-name">{cat.name}</h3>
-                  <div className="category-count-badge">
-                    {getCategoryActiveCount(cat.id, cat.name).toLocaleString()} Active Reports
+          {categoriesLoading ? (
+            <div style={{ padding: '1.5rem', backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)' }}>
+              Loading civic categories...
+            </div>
+          ) : categoriesError ? (
+            <Alert type="warning" title="Unable to Load Categories">
+              {categoriesError}{' '}
+              <Button variant="secondary" size="sm" onClick={reloadCategories} style={{ marginLeft: '0.5rem' }}>
+                Retry
+              </Button>
+            </Alert>
+          ) : liveCategories.length === 0 ? (
+            <div style={{ padding: '1.5rem', backgroundColor: '#FFFFFF', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)' }}>
+              No active civic categories configured at this time.
+            </div>
+          ) : (
+            <div className="categories-showcase-grid">
+              {liveCategories.map((cat) => (
+                <div key={cat.id} className="category-showcase-card">
+                  <div className="category-icon-box">
+                    {getCategoryIcon(cat.iconKey || cat.key)}
                   </div>
-                  <p className="category-subtext">{cat.description}</p>
-                  <div style={{ marginTop: '0.75rem' }}>
-                    <Link
-                      to={`/report?category=${cat.id}`}
-                      className="btn btn-secondary btn-sm"
-                      style={{ padding: '3px 10px', fontSize: '0.75rem', textDecoration: 'none', display: 'inline-block' }}
-                    >
-                      Report Issue ›
-                    </Link>
+                  <div className="category-details">
+                    <h3 className="category-name">{cat.name}</h3>
+                    <div className="category-count-badge">
+                      {getCategoryActiveCount(cat.key || cat.id, cat.name).toLocaleString()} Active Reports
+                    </div>
+                    <p className="category-subtext">{cat.description}</p>
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <Link
+                        to={`/report?category=${encodeURIComponent(cat.key || cat.name)}`}
+                        className="btn btn-secondary btn-sm"
+                        style={{ padding: '3px 10px', fontSize: '0.75rem', textDecoration: 'none', display: 'inline-block' }}
+                      >
+                        Report Issue ›
+                      </Link>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -877,7 +903,7 @@ export const HomePage = () => {
 
           <Table
             columns={notificationColumns}
-            data={MOCK_NOTICES}
+            data={isMockMode ? MOCK_NOTICES : liveNotices}
             emptyMessage="No active municipal gazette circulars or public notices currently published."
             caption="Government Notifications and Circulars Register"
           />
@@ -970,10 +996,20 @@ export const HomePage = () => {
                 Average Resolution Time
               </div>
               <div style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--color-primary-navy)', margin: '0.35rem 0' }}>
-                {isMockMode ? `${TRANSPARENCY_METRICS.avgResolutionHours} Hours` : totalReportsCount > 0 ? 'Within SLA' : '0 Hours'}
+                {isMockMode
+                  ? `${TRANSPARENCY_METRICS.avgResolutionHours} Hours`
+                  : publicStatsError
+                    ? 'Unavailable'
+                    : publicStats?.avgResolutionHours !== null && publicStats?.avgResolutionHours !== undefined
+                      ? `${publicStats.avgResolutionHours} Hours`
+                      : 'Unavailable'}
               </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--color-success-green)', fontWeight: 600 }}>
-                Within Citizen Charter SLA Target
+              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-secondary)', fontWeight: 600 }}>
+                {isMockMode
+                  ? 'Within Citizen Charter SLA Target'
+                  : publicStats?.avgResolutionHours !== null && publicStats?.avgResolutionHours !== undefined
+                    ? 'Computed from resolved municipal tickets'
+                    : 'No resolved ticket average available yet'}
               </div>
             </div>
           </div>

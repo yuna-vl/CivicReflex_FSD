@@ -1,8 +1,8 @@
 const DEFAULT_SETTINGS = {
   portalName: 'CivicReflex – Citizen Civic Services & Accountability Portal',
-  municipalCorporation: 'Capital City Municipal Corporation',
-  helpline: '1800-11-2026 (Toll-Free)',
-  portalUrl: 'https://civicreflex.gov.in',
+  municipalCorporation: 'Greater Bengaluru Authority (GBA)',
+  helpline: '1533',
+  portalUrl: process.env.CLIENT_URL || 'http://localhost:5173',
   highSlaHours: 24,
   mediumSlaHours: 48,
   lowSlaHours: 120,
