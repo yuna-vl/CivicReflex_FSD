@@ -38,8 +38,16 @@ const FitGeoJsonBounds = ({ geojson }) => {
 };
 
 const AdminWardsPage = () => {
-  const { wardsList, updateWardOperational, fetchWardById, usersList } = useReports();
+  const { wardsList, updateWardOperational, fetchWardById, usersList, isLoading, refreshData } = useReports();
   const { user: currentAdmin } = useAuth();
+  const didRetryEmptyRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoading && (!wardsList || wardsList.length === 0) && !didRetryEmptyRef.current) {
+      didRetryEmptyRef.current = true;
+      refreshData?.();
+    }
+  }, [isLoading, wardsList, refreshData]);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [corpFilter, setCorpFilter] = useState('All');

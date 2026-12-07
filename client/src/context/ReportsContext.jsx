@@ -439,7 +439,9 @@ export const ReportsProvider = ({ children }) => {
     if (isAdmin) {
       const [usersRes, wardsRes, adminCategoriesRes, auditRes, settingsRes] = await Promise.all([
         fetchAllPaginated('/admin/users', { limit: 100 }).catch(() => ({ items: [] })),
-        apiRequest('/admin/wards').catch(() => []),
+        apiRequest('/admin/wards', { timeoutMs: 45000 }).catch(() =>
+          apiRequest('/wards', { timeoutMs: 45000 }).catch(() => [])
+        ),
         apiRequest('/admin/categories').catch(() => []),
         fetchAllPaginated('/admin/audit-logs', { limit: 100 }).catch(() => ({ items: [] })),
         apiRequest('/admin/settings').catch(() => null)

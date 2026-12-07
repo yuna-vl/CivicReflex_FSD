@@ -416,7 +416,9 @@ const getWardsWithStats = async (queryParams = {}) => {
     filter.status = queryParams.status.trim();
   }
 
-  const wards = await Ward.find(filter, { geometry: 0 }).sort({ corporationId: 1, wardNo: 1, wardNumber: 1 });
+  const wards = await Ward.find(filter, { geometry: 0 })
+    .sort({ corporationId: 1, wardNo: 1, wardNumber: 1 })
+    .lean();
 
   // Calculate grievance metrics per stable wardUid (or fallback ward key for unmigrated tickets)
   const stats = await Ticket.aggregate([
@@ -446,14 +448,14 @@ const getWardsWithStats = async (queryParams = {}) => {
   });
 
   return wards.map((w) => {
-    const obj = w.toJSON();
     const wardStat = statsMap[w.wardUid] || statsMap[w.wardNumber] || {
       totalGrievances: 0,
       resolvedGrievances: 0,
       resolutionRate: 0
     };
     return {
-      ...obj,
+      ...w,
+      id: w.wardUid || w._id,
       totalGrievances: wardStat.totalGrievances,
       resolvedGrievances: wardStat.resolvedGrievances,
       resolutionRate: wardStat.resolutionRate
